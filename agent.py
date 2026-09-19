@@ -105,7 +105,7 @@ class AgentRuntime:
 def build_runtime(client: Any) -> AgentRuntime:
     floor_plan_path = os.getenv("FLOOR_PLAN_PATH", "config/floor_plan.json")
     floor_plan = FloorPlanModel.load(floor_plan_path)
-    listener = AgentListener(client)
+    listener = AgentListener(client, floor_plan=floor_plan)
     camera_handler = CameraRequestHandler(floor_plan, client)
     return AgentRuntime(
         client,
