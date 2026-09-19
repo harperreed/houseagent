@@ -10,11 +10,11 @@ or production MQTT publication is part of this work.
 - 978 input batches, 4,724 events, spanning September 16–19 UTC.
 - Keep raw office data and detailed model results in ignored local scratch files.
 - Preserve receipt/event clocks and run the real normalizer/reducer over all data.
-- Compare real Jev judgments on a stratified September 17 sample, then hold out
-  September 18 until the candidate criteria and thresholds are fixed.
+- Compare real Jev judgments on a stratified September 17 sample, use September 18
+  to reject the first candidate, and hold out September 19 for the frozen revision.
 - Generate actual Terra drafts and use Jev for grounding, repetition, and value.
-- Keep grounding strict; verify fabricated claims and ordinary telemetry remain
-  suppressed. Report sample limits rather than claiming measured probability accuracy.
+- Keep grounding strict; verify fabricated claims remain suppressed while useful ordinary activity
+  can qualify. Report sample limits rather than claiming measured probability accuracy.
 
 ## Work
 
@@ -24,10 +24,17 @@ or production MQTT publication is part of this work.
   music-change events use an unsupported event format, tracked separately.
 - [x] Input-fix tests: six RED failures, 33 focused GREEN, 198 full tests; lint,
   type checking and independent spec/quality review pass.
-- [ ] Calibrate Jev criteria, separate subjective value from factual grounding,
+- [x] Calibrate Jev criteria, separate subjective value from factual grounding,
   and test the narrator on training data.
-- [ ] Evaluate the frozen candidate on held-out data and negative controls.
-- [ ] Validate full pipeline on real broker/APIs using captured events.
-- [ ] Document results, review, commit, and leave production unchanged.
+- [x] Evaluate the frozen candidate on held-out data and negative controls.
+- [x] Validate full pipeline on real broker/APIs using captured events.
+- [x] Document results, review, commit, and leave production unchanged.
 
-Compaction count: 0.
+Compaction count: 1.
+
+Candidate chronological replay: 60 batches over 84.20 recorded minutes; four
+narratives, all gaps over 20 minutes. Production classes replayed the same range: two narratives, 302 observation/activity
+signals, three known invalid inputs, no provider/transport failures. Final CLI smoke
+verified corrected provenance. Canonical checks passed: 220 tests, Ruff, mypy.
+Independent final code review: SPEC PASS, QUALITY PASS; 63 focused tests rerun.
+Root fresh-eyes review found no remaining issues. Ready for the calibration commit.

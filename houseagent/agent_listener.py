@@ -40,7 +40,7 @@ class AgentListener:
         grouping_seconds = self._positive_env("SITUATION_WINDOW_SECONDS", 60)
         freshness_seconds = self._positive_env("OBSERVATION_FRESHNESS_SECONDS", 300)
         cooldown_seconds = (
-            self._positive_env("NARRATIVE_COOLDOWN_SECONDS", 120)
+            self._positive_env("NARRATIVE_COOLDOWN_SECONDS", 1200)
             if narrative_cooldown_seconds is None
             else narrative_cooldown_seconds
         )

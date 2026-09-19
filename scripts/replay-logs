@@ -1,0 +1,6 @@
+#!/bin/sh
+# ABOUTME: Runs historical agent logs through isolated MQTT and live model APIs.
+# ABOUTME: Loads pinned project dependencies and never connects to production MQTT.
+set -eu
+cd "$(dirname "$0")/.."
+exec uv run --locked python scripts/replay_logs.py "$@"

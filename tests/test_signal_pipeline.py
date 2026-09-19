@@ -234,6 +234,41 @@ def test_global_cooldown_suppresses_only_narrative_work():
     assert len(writer.calls) == 2
 
 
+def test_default_cooldown_spaces_narratives_by_twenty_minutes(monkeypatch):
+    monkeypatch.delenv("NARRATIVE_COOLDOWN_SECONDS", raising=False)
+    clock = Clock()
+    writer = Writer(("first", "after cooldown"))
+    client = MQTTClient()
+    pipeline = AgentListener(
+        client,
+        house_bot=writer,
+        judge=Judge(),
+        clock=clock,
+    )
+
+    send(pipeline, event())
+    clock.now += timedelta(seconds=1199)
+    send(pipeline, event(ts=clock.now, sensor_id="motion-1", value="active"))
+    assert len(writer.calls) == 1
+
+    clock.now += timedelta(seconds=2)
+    send(pipeline, event(ts=clock.now, sensor_id="temp-1", value="warm"))
+    assert len(writer.calls) == 2
+
+
+def test_configured_cooldown_overrides_default(monkeypatch):
+    monkeypatch.setenv("NARRATIVE_COOLDOWN_SECONDS", "45")
+
+    pipeline = AgentListener(
+        MQTTClient(),
+        house_bot=Writer(),
+        judge=Judge(),
+        clock=Clock(),
+    )
+
+    assert pipeline.narrative_cooldown == timedelta(seconds=45)
+
+
 def test_rejected_draft_is_silent_and_does_not_start_cooldown():
     clock = Clock()
     judge = Judge(review=False)

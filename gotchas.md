@@ -36,3 +36,9 @@ dictionaries. Preserve them as `attributes.source_text`; never evaluate them.
 Legacy area `"None"` means unknown and must not merge unrelated sensors.
 Doctor Biz wants occasional narrative highlights: a few useful or funny lines per
 hour, while structured signals keep recording activity.
+
+Calibrated narration defaults to a 1,200-second cooldown. Jev eligibility and
+subjective value use 0.6; grounding stays 0.8 and repetition stays at most 0.2.
+Use `scripts/replay-logs` for bounded historical replay with real APIs and a
+disposable loopback broker. Known `media_change` payloads remain unsupported and
+produce invalid-input signals. Small replay samples do not guarantee future cadence.

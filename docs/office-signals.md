@@ -63,7 +63,7 @@ speech and other existing consumers. The dashboard subscribes to both topics.
 - `OBSERVATION_FRESHNESS_SECONDS=300`: stale data expires; future and out-of-order
   readings do not replace newer state. Unknown zones do not corroborate across
   different sensors.
-- `NARRATIVE_COOLDOWN_SECONDS=120`: minimum spacing between optional narratives.
+- `NARRATIVE_COOLDOWN_SECONDS=1200`: minimum spacing between optional narratives.
 - Recent judgment and narrative context is bounded. State and cooldown are
   process-local; a restart loses them. This release is not a durable event store.
 
@@ -94,3 +94,10 @@ HTTP fixtures; they do not measure live model quality.
 Use `scripts/check-live --help` for the isolated real broker/API scenario. It
 must not publish to office production topics. Narrative acceptance is
 probabilistic: a valid decision to remain silent is not a test failure.
+
+Use `scripts/replay-logs --log <agent.log> --start 0 --limit 40` to replay a
+bounded range of captured Docker `house-agent` batches with their recorded
+receipt clocks. The command loads model credentials from `.env`, starts a
+temporary loopback Mosquitto broker, overrides output topics with random
+`validation/` topics, and writes detailed JSON under `.scratch` by default. It
+never connects to the configured production MQTT broker.
