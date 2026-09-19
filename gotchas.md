@@ -27,3 +27,12 @@ Generate missing legacy timestamps from the captured batch receipt time; a later
 clock read can make them appear future-dated. The collector ignores MQTT topic
 location, so camera envelopes must carry site/floor/zone through normalization.
 Contain timestamp parse failures at the collector callback boundary.
+
+Live HouseAgent runs on SSH host `192.168.23.123` (`officetools`) in Docker
+containers `house-agent` and `sensor-collector`. Read logs for calibration;
+keep raw captures in ignored `.scratch/calibration`, never in Git.
+Live Home Assistant attributes may be opaque string representations of enum-keyed
+dictionaries. Preserve them as `attributes.source_text`; never evaluate them.
+Legacy area `"None"` means unknown and must not merge unrelated sensors.
+Doctor Biz wants occasional narrative highlights: a few useful or funny lines per
+hour, while structured signals keep recording activity.

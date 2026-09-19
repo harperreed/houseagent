@@ -4,7 +4,7 @@
 from datetime import datetime, timezone
 from typing import Annotated, Any, Dict, Optional
 
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, StringConstraints, field_validator
 
 SensorIdentity = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -24,6 +24,18 @@ def _legacy_timestamp(raw: Any = None, default: Any = None) -> str:
     return str(raw)
 
 
+def _legacy_zone(raw: Any, zone_map: Dict[str, str]) -> str:
+    """Resolve source location names while containing legacy unknown sentinels."""
+    if raw is None:
+        return "unknown"
+    if isinstance(raw, str):
+        value = raw.strip()
+        if not value or value in {"None", "unknown"}:
+            return "unknown"
+        return zone_map.get(value, value)
+    return "unknown"
+
+
 class LegacyMessage(BaseModel):
     """Legacy format - home automation compatibility"""
 
@@ -41,6 +53,14 @@ class LegacyMessage(BaseModel):
     attributes: Optional[Dict[str, Any]] = None
     site_id: Optional[SensorIdentity] = None
     floor: Optional[int] = None
+
+    @field_validator("attributes", mode="before")
+    @classmethod
+    def preserve_string_attributes(cls, value: Any) -> Any:
+        """Keep non-JSON Home Assistant metadata as unparsed source text."""
+        if isinstance(value, str):
+            return {"source_text": value}
+        return value
 
 
 class SensorMessage(BaseModel):
@@ -72,7 +92,7 @@ class SensorMessage(BaseModel):
                 ts=_legacy_timestamp(msg.get("timestamp"), default_timestamp),
                 sensor_id=msg.get("entity_id", "unknown"),
                 sensor_type=sensor_type,
-                zone_id=zone_map.get(msg.get("area"), msg.get("area", "unknown")),
+                zone_id=_legacy_zone(msg.get("area"), zone_map),
                 site_id=msg.get("site_id", "hq"),
                 floor=msg.get("floor", 1),
                 value={
@@ -87,7 +107,7 @@ class SensorMessage(BaseModel):
             ts=_legacy_timestamp(default=default_timestamp),
             sensor_id=msg.get("sensor", "unknown"),
             sensor_type=msg.get("sensor", "unknown"),
-            zone_id=zone_map.get(msg.get("room"), "unknown"),
+            zone_id=_legacy_zone(msg.get("room"), zone_map),
             site_id=msg.get("site_id", "hq"),
             floor=msg.get("floor", 1),
             value={"reading": msg.get("value")},

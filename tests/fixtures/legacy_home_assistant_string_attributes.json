@@ -1,0 +1,8 @@
+{
+  "entity_id": "binary_sensor.person_detected",
+  "from_state": "off",
+  "to_state": "on",
+  "area": "None",
+  "attributes": "{'entity_id': ['binary_sensor.camera_1_person_detected', 'binary_sensor.camera_2_person_detected'], <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Person Detected'}",
+  "timestamp": "2026-09-19T12:00:00-05:00"
+}

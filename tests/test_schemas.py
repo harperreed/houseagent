@@ -1,8 +1,14 @@
 # ABOUTME: Tests for Pydantic schema models validating sensor messages
 # ABOUTME: Covers SensorMessage, LegacyMessage, and format conversions
 
+import json
+from pathlib import Path
+
 import pytest
 from houseagent.schemas import SensorMessage, LegacyMessage
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
 
 
 @pytest.mark.parametrize("field", ["sensor_id", "sensor_type", "zone_id", "site_id"])
@@ -84,6 +90,60 @@ def test_home_assistant_format():
     assert msg.entity_id == "binary_sensor.speaking_detected"
     assert msg.area == "main_office"
     assert msg.to_state == "on"
+
+
+def test_home_assistant_string_attributes_are_preserved_as_source_text():
+    payload = json.loads(
+        (FIXTURES / "legacy_home_assistant_string_attributes.json").read_text()
+    )
+
+    legacy = LegacyMessage.model_validate(payload)
+    msg = SensorMessage.from_legacy(legacy.model_dump(exclude_none=True), {})
+
+    assert legacy.attributes == {"source_text": payload["attributes"]}
+    assert msg.value["attributes"] == {"source_text": payload["attributes"]}
+    assert msg.zone_id == "unknown"
+
+
+@pytest.mark.parametrize("area", [None, "", "   ", "None", "unknown"])
+def test_home_assistant_unknown_area_sentinels_use_unknown_zone(area):
+    msg = SensorMessage.from_legacy(
+        {"entity_id": "binary_sensor.person", "area": area},
+        {"main_office": "office_main"},
+    )
+
+    assert msg.zone_id == "unknown"
+
+
+def test_home_assistant_real_area_still_uses_zone_map():
+    msg = SensorMessage.from_legacy(
+        {"entity_id": "binary_sensor.person", "area": "main_office"},
+        {"main_office": "office_main"},
+    )
+
+    assert msg.zone_id == "office_main"
+
+
+def test_home_assistant_lowercase_none_area_remains_a_real_zone():
+    msg = SensorMessage.from_legacy(
+        {"entity_id": "binary_sensor.person", "area": "none"},
+        {},
+    )
+
+    assert msg.zone_id == "none"
+
+
+@pytest.mark.parametrize(
+    ("room", "expected_zone"),
+    [("None", "unknown"), ("none", "none")],
+)
+def test_old_legacy_room_distinguishes_unknown_sentinel(room, expected_zone):
+    msg = SensorMessage.from_legacy(
+        {"sensor": "motion", "room": room},
+        {},
+    )
+
+    assert msg.zone_id == expected_zone
 
 
 def test_home_assistant_to_sensor_conversion():

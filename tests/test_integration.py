@@ -3,11 +3,15 @@
 
 import json
 from datetime import datetime, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 from houseagent.agent_listener import AgentListener
 from houseagent.message_batcher import MessageBatcher
 from houseagent.signals import Judgment
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
 
 
 def sensor(now):
@@ -81,6 +85,43 @@ def test_batcher_output_runs_through_real_listener_logic():
         "activity",
     ]
     assert payloads[1]["evidence_ids"] == payloads[0]["evidence_ids"]
+
+
+def test_legacy_string_attributes_run_through_collector_listener_and_reducer():
+    now = datetime(2026, 9, 19, 17, 0, tzinfo=timezone.utc)
+    legacy = json.loads(
+        (FIXTURES / "legacy_home_assistant_string_attributes.json").read_text()
+    )
+    collector_client = Client()
+    batcher = MessageBatcher(collector_client, timeout=60)
+    batcher.on_message(
+        collector_client,
+        None,
+        SimpleNamespace(payload=json.dumps(legacy).encode()),
+    )
+    batcher.send_batched_messages()
+
+    agent_client = Client()
+    listener = AgentListener(
+        agent_client,
+        judge=Judge(),
+        house_bot=SimpleNamespace(),
+        clock=lambda: now,
+    )
+    listener.process_payload(collector_client.calls[0][1])
+
+    payloads = [
+        json.loads(payload)
+        for topic, payload, _ in agent_client.calls
+        if topic == "houseevents/office/signals"
+    ]
+    assert [payload["kind"] for payload in payloads] == [
+        "observation",
+        "activity",
+    ]
+    observation = payloads[0]["observations"][0]
+    assert observation["value"]["attributes"] == {"source_text": legacy["attributes"]}
+    assert payloads[0]["location"]["zone_id"] == "unknown"
 
 
 def test_flagged_invalid_sensor_does_not_discard_valid_sibling():
