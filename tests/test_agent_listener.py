@@ -207,3 +207,56 @@ def test_camera_request_respects_per_zone_cooldown():
     )
     second = [t for t in published_topics(client) if t == "houseevents/camera/request"]
     assert len(second) == 2
+
+
+def test_full_loop_triggers_then_absorbs_camera_evidence():
+    client = Client()
+    service = AgentListener(
+        client,
+        judge=InspectingJudge(),
+        house_bot=SimpleNamespace(),
+        clock=lambda: NOW,
+    )
+
+    service.on_message(client, None, door_event("entryway"))
+    triggers = [
+        t for t in published_topics(client) if t == "houseevents/camera/request"
+    ]
+    assert len(triggers) == 1
+
+    before = len(client.published)
+    service.on_message(
+        client,
+        None,
+        SimpleNamespace(
+            payload=json.dumps(
+                {
+                    "entity_id": "camera.front_entrance",
+                    "state": "snapshot_captured",
+                    "area": "entryway",
+                    "site_id": "default",
+                    "floor": 1,
+                    "timestamp": NOW.isoformat(),
+                    "attributes": {
+                        "vision_analysis": "Two people are standing at the door.",
+                        "image_base64": "data:image/jpeg;base64,ZmFrZQ==",
+                    },
+                }
+            ).encode()
+        ),
+    )
+    new = client.published[before:]
+
+    assert "activity" in [payload["kind"] for _, payload, _ in new]
+
+    observations = [
+        obs
+        for _, payload, _ in new
+        if payload["kind"] == "observation"
+        for obs in payload["observations"]
+    ]
+    assert any(
+        "vision_analysis" in obs["value"].get("attributes", {}) for obs in observations
+    )
+
+    assert [t for t, _, _ in new if t == "houseevents/camera/request"] == []
