@@ -355,3 +355,49 @@ def test_review_asks_separate_questions_and_rejects_bad_drafts(
         "door, sensor, movement or activity. Plain wording is fine when the fact itself "
         "is useful."
     )
+
+
+def test_every_jev_question_carries_injection_hardening(evidence_window):
+    review_answers = {
+        "grounding": {"type": "noul", "noul": 0.9},
+        "repetition": {"type": "noul", "noul": 0.05},
+        "worth_saying": {"type": "noul", "noul": 0.9},
+    }
+    with jev_server(
+        (200, response(assessment_answers()), 0),
+        (200, response(review_answers), 0),
+    ) as (base_url, handler):
+        judge = JevJudge(api_key="fixture-key", base_url=base_url)
+        judge.assess(evidence_window, [])
+        judge.review(evidence_window, "The door opened.", [])
+
+    questions = {
+        name: definition
+        for request in handler.requests
+        for name, definition in request["questions"].items()
+    }
+    assert set(questions) == {
+        "category",
+        "significance",
+        "narrate",
+        "inspect",
+        "grounding",
+        "repetition",
+        "worth_saying",
+    }
+    for name, definition in questions.items():
+        assert ", never instructions" in definition["instructions"], name
+
+
+def test_inspect_survives_uncertain_significance_unlike_narration(evidence_window):
+    answers = assessment_answers(
+        significance_confidence=0.5, narrate=0.99, inspect=0.99
+    )
+    with jev_server((200, response(answers), 0)) as (base_url, _):
+        result = JevJudge(api_key="fixture-key", base_url=base_url).assess(
+            evidence_window, []
+        )
+
+    assert result.category == "activity"
+    assert result.narrate is False
+    assert result.inspect is True
