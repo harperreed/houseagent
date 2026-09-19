@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 from unittest.mock import Mock, patch
 from houseagent.handlers.camera_request_handler import CameraRequestHandler
 from houseagent.floor_plan import FloorPlanModel
@@ -6,6 +7,7 @@ from houseagent.floor_plan import FloorPlanModel
 
 def test_camera_request_handler_valid_request():
     """Test handler processes valid camera request and publishes office sensor event"""
+    started_at = datetime.now(timezone.utc)
     floor_plan = FloorPlanModel.load("config/floor_plan.json")
     mqtt_client = Mock()
     handler = CameraRequestHandler(floor_plan, mqtt_client)
@@ -44,6 +46,9 @@ def test_camera_request_handler_valid_request():
     assert payload["entity_id"] == "camera.front_entrance"
     assert payload["state"] == "snapshot_captured"
     assert "image_base64" in payload["attributes"]
+    assert payload["area"] == "entryway"
+    assert datetime.fromisoformat(payload["timestamp"]) >= started_at
+    assert payload["timestamp"] == payload["attributes"]["timestamp"]
 
 
 def test_camera_request_handler_invalid_camera():

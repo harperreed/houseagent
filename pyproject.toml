@@ -14,6 +14,7 @@ dependencies = [
     "python-dotenv>=1.0.1",
     "python-ulid>=3.1.0",
     "structlog>=24.4.0",
+    "typesafe-sdk>=0.6.0",
 ]
 
 [tool.setuptools]
@@ -21,6 +22,8 @@ packages = ["houseagent"]
 
 [dependency-groups]
 dev = [
+    "mypy>=2.3.1",
     "pre-commit>=4.3.0",
     "pytest>=8.4.2",
+    "ruff==0.9.5",
 ]

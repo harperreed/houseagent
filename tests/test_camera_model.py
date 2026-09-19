@@ -1,0 +1,78 @@
+# ABOUTME: Checks camera requests through the real OpenAI SDK and a local HTTP server.
+# ABOUTME: Verifies model selection and image serialization without calling office cameras.
+
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+
+import pytest
+
+from houseagent.floor_plan import FloorPlanModel
+from houseagent.tools.camera_tool import CameraTool
+
+
+@pytest.mark.parametrize("override", [None, "camera-model-override"])
+def test_camera_uses_vision_model_and_sends_image(tmp_path, monkeypatch, override):
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            requests.append(
+                json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            )
+            body = json.dumps(
+                {
+                    "id": "resp_camera",
+                    "object": "response",
+                    "created_at": 1,
+                    "model": "camera-model",
+                    "output": [
+                        {
+                            "id": "msg_camera",
+                            "type": "message",
+                            "role": "assistant",
+                            "status": "completed",
+                            "content": [
+                                {
+                                    "type": "output_text",
+                                    "text": "An empty room.",
+                                    "annotations": [],
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    monkeypatch.setenv("OPENAI_API_KEY", "local-http-test")
+    monkeypatch.setenv("OPENAI_BASE_URL", f"http://127.0.0.1:{server.server_port}/v1")
+    monkeypatch.delenv("VISION_MODEL", raising=False)
+    if override:
+        monkeypatch.setenv("VISION_MODEL", override)
+    image = tmp_path / "snapshot.jpg"
+    image.write_bytes(b"fixture-image")
+    try:
+        camera = CameraTool(FloorPlanModel.load("config/floor_plan.json"))
+        assert (
+            camera._analyze_image(str(image), {"id": "test", "zone": "lab"})
+            == "An empty room."
+        )
+        assert requests[0]["model"] == (override or "gpt-5.6-luna")
+        assert requests[0]["input"][0]["content"][1]["image_url"].startswith(
+            "data:image/jpeg;base64,"
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()

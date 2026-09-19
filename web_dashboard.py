@@ -33,6 +33,7 @@ def on_connect(client, userdata, flags, reason_code, properties):
 
     # Subscribe to AI responses
     client.subscribe(os.getenv("NOTIFICATION_TOPIC", "houseevents/ai/publish"))
+    client.subscribe(os.getenv("SIGNAL_TOPIC", "houseevents/office/signals"))
 
     # Subscribe to batched messages
     client.subscribe(os.getenv("MESSAGE_BUNDLE_TOPIC", "houseevents/ai/bundle/publish"))
@@ -64,7 +65,9 @@ def on_message(client, userdata, msg):
 
 def classify_message_type(topic, payload):
     """Classify message type for display"""
-    if "ai/publish" in topic and "bundle" not in topic:
+    if topic == os.getenv("SIGNAL_TOPIC", "houseevents/office/signals"):
+        return "office_signal"
+    elif "ai/publish" in topic and "bundle" not in topic:
         return "ai_response"
     elif "bundle" in topic:
         return "situation"

@@ -88,6 +88,21 @@ def test_home_assistant_to_sensor_conversion():
     assert msg.value["attributes"]["device_class"] == "occupancy"
 
 
+def test_camera_style_entity_uses_state_when_to_state_is_absent():
+    camera_event = {
+        "entity_id": "camera.front_entrance",
+        "state": "captured",
+        "area": "entryway",
+        "timestamp": "2026-09-19T17:00:00Z",
+        "attributes": {"camera_id": "front_entrance"},
+    }
+
+    msg = SensorMessage.from_legacy(camera_event, {"entryway": "entryway"})
+
+    assert msg.zone_id == "entryway"
+    assert msg.value["state"] == "captured"
+
+
 def test_strip_none_string_from_attributes():
     """Test that attributes with string 'None' values are stripped"""
     ha_msg = {

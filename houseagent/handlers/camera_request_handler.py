@@ -3,6 +3,7 @@
 
 import json
 import base64
+from datetime import datetime, timezone
 import structlog
 from houseagent.floor_plan import FloorPlanModel
 from houseagent.tools.camera_tool import CameraTool
@@ -62,16 +63,19 @@ class CameraRequestHandler:
             zone = camera.get("zone", "unknown")
             floor = self.floor_plan.zones.get(zone, {}).get("floor", 1)
             topic = f"office/default/{floor}/{zone}/camera/{camera_id}"
+            captured_at = datetime.now(timezone.utc).isoformat()
 
             event = {
                 "entity_id": f"camera.{camera_id}",
                 "state": "snapshot_captured",
+                "area": zone,
+                "timestamp": captured_at,
                 "attributes": {
                     "zone": zone,
                     "camera_name": camera.get("name", camera_id),
                     "image_base64": image_base64,
                     "vision_analysis": result.get("analysis", ""),
-                    "timestamp": request.get("timestamp"),
+                    "timestamp": captured_at,
                     "snapshot_path": result["snapshot_path"],
                 },
             }

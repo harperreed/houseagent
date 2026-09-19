@@ -107,6 +107,9 @@
                     'ai'
                 );
                 prependMessage(aiMessages, msg);
+            } else if (data.type === 'office_signal') {
+                const msg = createMessageElement(timestamp, JSON.stringify(data.payload), 'situation');
+                prependMessage(situations, msg);
             } else if (data.type === 'situation') {
                 // Situation bundle
                 const payload = data.payload;
@@ -141,8 +144,8 @@
             div.innerHTML = `
                 <div class="message-time">${timestamp}</div>
                 <div class="message-content">
-                    <strong>${messages.length} events</strong> in ${zones.join(', ')}
-                    <br>Sensors: ${types.join(', ')}
+                    <strong>${messages.length} events</strong> in ${escapeHtml(zones.join(', '))}
+                    <br>Sensors: ${escapeHtml(types.join(', '))}
                     ${situation.confidence ? `<br>Confidence: ${(situation.confidence * 100).toFixed(0)}%` : ''}
                 </div>
             `;
@@ -157,14 +160,14 @@
             if (typeof payload === 'object') {
                 const entity = payload.entity_id || payload.sensor_id || 'unknown';
                 const state = payload.to_state || payload.value || JSON.stringify(payload);
-                content = `<strong>${entity}</strong>: ${escapeHtml(String(state))}`;
+                content = `<strong>${escapeHtml(entity)}</strong>: ${escapeHtml(String(state))}`;
             } else {
                 content = escapeHtml(String(payload));
             }
 
             div.innerHTML = `
                 <div class="message-time">${timestamp}</div>
-                <div class="message-topic">${topic}</div>
+                <div class="message-topic">${escapeHtml(topic)}</div>
                 <div class="message-content">${content}</div>
             `;
             return div;
@@ -176,7 +179,7 @@
             div.className = `message ${data.type}`;
             div.innerHTML = `
                 <div class="message-time">${timestamp}</div>
-                <div class="message-topic">${data.topic}</div>
+                <div class="message-topic">${escapeHtml(data.topic)}</div>
                 <div class="message-content">${escapeHtml(JSON.stringify(data.payload, null, 2))}</div>
             `;
             prependMessage(allEvents, div);
@@ -193,7 +196,7 @@
         function escapeHtml(text) {
             const div = document.createElement('div');
             div.textContent = text;
-            return div.innerHTML;
+            return div.innerHTML.replaceAll('"', '&quot;').replaceAll("'", '&#39;');
         }
 
         // Load initial messages
@@ -257,10 +260,10 @@
                     <span class="camera-name">${escapeHtml(state.name)}</span>
                     <span class="camera-zone">${escapeHtml(state.zone)}</span>
                 </div>
-                <img src="${state.image}" alt="${escapeHtml(state.name)}" class="camera-image ${stale}">
+                <img src="${escapeHtml(state.image)}" alt="${escapeHtml(state.name)}" class="camera-image ${stale}">
                 <div class="camera-analysis">${escapeHtml(state.analysis)}</div>
                 <div class="camera-footer">
-                    <span class="camera-timestamp" data-timestamp="${state.timestamp}">${ageSeconds}s ago</span>
+                    <span class="camera-timestamp" data-timestamp="${escapeHtml(state.timestamp)}">${ageSeconds}s ago</span>
                     <button class="capture-btn" data-camera-id="${escapeHtml(cameraId)}" data-zone="${escapeHtml(state.zone)}">
                         Capture Now
                     </button>

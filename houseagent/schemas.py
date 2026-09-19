@@ -1,14 +1,25 @@
 # ABOUTME: Pydantic models for sensor message validation and transformation
 # ABOUTME: Supports new office format and legacy home automation format
 
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
+
 from pydantic import BaseModel
-from typing import Optional, Dict, Any
-from datetime import datetime
 
 
 def _strip_none_values(d: Dict[str, Any]) -> Dict[str, Any]:
     """Remove keys whose values are None or the string 'None' (Home Assistant artifact)."""
     return {k: v for k, v in d.items() if v is not None and v != "None"}
+
+
+def _legacy_timestamp(raw: Any = None) -> str:
+    """Return an aware timestamp, treating naive source values as system local time."""
+    if raw is None:
+        return datetime.now(timezone.utc).isoformat()
+    parsed = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return parsed.astimezone().astimezone(timezone.utc).isoformat()
+    return str(raw)
 
 
 class LegacyMessage(BaseModel):
@@ -54,12 +65,12 @@ class SensorMessage(BaseModel):
             )
 
             return cls(
-                ts=msg.get("timestamp", datetime.now().isoformat()),
+                ts=_legacy_timestamp(msg.get("timestamp")),
                 sensor_id=msg.get("entity_id", "unknown"),
                 sensor_type=sensor_type,
                 zone_id=zone_map.get(msg.get("area"), msg.get("area", "unknown")),
                 value={
-                    "state": msg.get("to_state"),
+                    "state": msg.get("to_state", msg.get("state")),
                     "previous_state": msg.get("from_state"),
                     "attributes": _strip_none_values(msg.get("attributes", {})),
                 },
@@ -67,7 +78,7 @@ class SensorMessage(BaseModel):
 
         # Old format
         return cls(
-            ts=datetime.now().isoformat(),
+            ts=_legacy_timestamp(),
             sensor_id=msg.get("sensor", "unknown"),
             sensor_type=msg.get("sensor", "unknown"),
             zone_id=zone_map.get(msg.get("room"), "unknown"),

@@ -20,7 +20,9 @@ class CameraTool:
 
         # Initialize OpenAI client if API key is available
         api_key = os.getenv("OPENAI_API_KEY")
-        self.openai_client = OpenAI(api_key=api_key) if api_key else None
+        self.openai_client = (
+            OpenAI(api_key=api_key, timeout=20, max_retries=0) if api_key else None
+        )
 
         # Load vision prompt
         prompt_path = os.getenv("CAMERA_VISION_PROMPT", "prompts/camera_vision.txt")
@@ -140,7 +142,7 @@ Be direct and specific. Skip pleasantries."""
         return snapshot_path
 
     def _analyze_image(self, image_path: str, camera: Dict) -> str:
-        """Analyze snapshot using GPT-5 vision model"""
+        """Describe a snapshot using the configured vision model."""
         # Skip analysis if OpenAI client not available
         if not self.openai_client:
             self.logger.warning(
@@ -161,9 +163,9 @@ Be direct and specific. Skip pleasantries."""
                 camera_name=camera_name, zone_name=zone_name
             )
 
-            # Call GPT-5 vision using Responses API
+            # Vision supplies observations; Jev decides their significance.
             response = self.openai_client.responses.create(
-                model=os.getenv("SYNTHESIS_MODEL", "gpt-5"),
+                model=os.getenv("VISION_MODEL", "gpt-5.6-luna"),
                 input=[
                     {
                         "role": "user",

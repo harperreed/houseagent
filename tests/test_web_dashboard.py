@@ -13,6 +13,16 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from web_dashboard import app
 
 
+def test_structured_signal_topic_is_classified_before_generic_office_topic(monkeypatch):
+    from web_dashboard import classify_message_type
+
+    monkeypatch.setenv("SIGNAL_TOPIC", "office/test/signals")
+    assert (
+        classify_message_type("office/test/signals", {"kind": "activity"})
+        == "office_signal"
+    )
+
+
 @pytest.fixture
 def client():
     app.config["TESTING"] = True
