@@ -93,6 +93,7 @@ def assessment_answers(
     significance="notable",
     significance_confidence=0.84,
     narrate=0.9,
+    inspect=0.1,
 ):
     return {
         "category": choice(
@@ -106,6 +107,7 @@ def assessment_answers(
             ["routine", "notable", "urgent"],
         ),
         "narrate": {"type": "noul", "noul": narrate},
+        "inspect": {"type": "noul", "noul": inspect},
     }
 
 
@@ -121,7 +123,13 @@ def test_assess_uses_actual_sdk_wire_contract(evidence_window):
     assert result.confidence == 0.84
     assert result.model == "jev-fixture"
     request = handler.requests[0]
-    assert set(request["questions"]) == {"category", "significance", "narrate"}
+    assert set(request["questions"]) == {
+        "category",
+        "significance",
+        "narrate",
+        "inspect",
+    }
+    assert request["questions"]["inspect"]["type"] == "noul"
     assert request["questions"]["category"]["type"] == "choice"
     assert request["questions"]["narrate"]["type"] == "noul"
     assert request["state"]["evidence"]["zone_id"] == "lobby"
@@ -150,6 +158,30 @@ def test_narration_uses_calibrated_gate(evidence_window, score, expected):
         )
 
     assert result.narrate is expected
+
+
+@pytest.mark.parametrize(("score", "expected"), [(0.6, True), (0.59, False)])
+def test_inspect_uses_threshold_gate(evidence_window, score, expected):
+    with jev_server((200, response(assessment_answers(inspect=score)), 0)) as (
+        base_url,
+        _,
+    ):
+        result = JevJudge(api_key="fixture-key", base_url=base_url).assess(
+            evidence_window, []
+        )
+
+    assert result.inspect is expected
+
+
+def test_inspect_is_false_when_category_is_unknown(evidence_window):
+    answers = assessment_answers(category_confidence=0.5, inspect=0.99)
+    with jev_server((200, response(answers), 0)) as (base_url, _):
+        result = JevJudge(api_key="fixture-key", base_url=base_url).assess(
+            evidence_window, []
+        )
+
+    assert result.category == "unknown"
+    assert result.inspect is False
 
 
 def test_assess_bounds_recent_signal_history_to_newest_twenty(evidence_window):
