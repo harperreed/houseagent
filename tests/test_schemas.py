@@ -86,3 +86,78 @@ def test_home_assistant_to_sensor_conversion():
     assert msg.value["state"] == "on"
     assert msg.value["previous_state"] == "off"
     assert msg.value["attributes"]["device_class"] == "occupancy"
+
+
+def test_strip_none_string_from_attributes():
+    """Test that attributes with string 'None' values are stripped"""
+    ha_msg = {
+        "entity_id": "media_player.living_room",
+        "from_state": "idle",
+        "to_state": "playing",
+        "area": "living_room",
+        "timestamp": "2025-10-14T14:49:00.989588-05:00",
+        "attributes": {
+            "media_title": "Some Song",
+            "artist": "None",
+            "album": "None",
+            "friendly_name": "Living Room Speaker",
+        },
+    }
+    zone_map = {"living_room": "zone_living"}
+
+    msg = SensorMessage.from_legacy(ha_msg, zone_map)
+    assert "media_title" in msg.value["attributes"]
+    assert "friendly_name" in msg.value["attributes"]
+    assert "artist" not in msg.value["attributes"]
+    assert "album" not in msg.value["attributes"]
+
+
+def test_strip_null_from_attributes():
+    """Test that attributes with None (null) values are stripped"""
+    ha_msg = {
+        "entity_id": "media_player.living_room",
+        "from_state": "idle",
+        "to_state": "playing",
+        "area": "living_room",
+        "timestamp": "2025-10-14T14:49:00.989588-05:00",
+        "attributes": {
+            "media_title": "Some Song",
+            "artist": None,
+            "album_art": None,
+            "friendly_name": "Living Room Speaker",
+        },
+    }
+    zone_map = {"living_room": "zone_living"}
+
+    msg = SensorMessage.from_legacy(ha_msg, zone_map)
+    assert "media_title" in msg.value["attributes"]
+    assert "friendly_name" in msg.value["attributes"]
+    assert "artist" not in msg.value["attributes"]
+    assert "album_art" not in msg.value["attributes"]
+
+
+def test_preserves_falsy_but_valid_attributes():
+    """Test that falsy but meaningful values like 0, False, empty string are kept"""
+    ha_msg = {
+        "entity_id": "sensor.thermostat",
+        "from_state": "off",
+        "to_state": "on",
+        "area": "main_office",
+        "timestamp": "2025-10-14T14:49:00.989588-05:00",
+        "attributes": {
+            "temperature": 0,
+            "is_active": False,
+            "label": "",
+            "brightness": None,
+            "source": "None",
+        },
+    }
+    zone_map = {"main_office": "office_main"}
+
+    msg = SensorMessage.from_legacy(ha_msg, zone_map)
+    attrs = msg.value["attributes"]
+    assert attrs["temperature"] == 0
+    assert attrs["is_active"] is False
+    assert attrs["label"] == ""
+    assert "brightness" not in attrs
+    assert "source" not in attrs

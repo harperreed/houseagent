@@ -6,6 +6,11 @@ from typing import Optional, Dict, Any
 from datetime import datetime
 
 
+def _strip_none_values(d: Dict[str, Any]) -> Dict[str, Any]:
+    """Remove keys whose values are None or the string 'None' (Home Assistant artifact)."""
+    return {k: v for k, v in d.items() if v is not None and v != "None"}
+
+
 class LegacyMessage(BaseModel):
     """Legacy format - home automation compatibility"""
 
@@ -56,7 +61,7 @@ class SensorMessage(BaseModel):
                 value={
                     "state": msg.get("to_state"),
                     "previous_state": msg.get("from_state"),
-                    "attributes": msg.get("attributes", {}),
+                    "attributes": _strip_none_values(msg.get("attributes", {})),
                 },
             )
 
