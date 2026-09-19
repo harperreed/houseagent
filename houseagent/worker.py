@@ -22,6 +22,7 @@ class MessageWorker:
         self._queue: Queue[bytes | None] = Queue(maxsize=max_queue_size)
         self._lock = Lock()
         self._closed = False
+        self._queue_full_pending = False
         self._logger = structlog.get_logger(__name__)
         self._thread = Thread(target=self._run, name="office-events", daemon=True)
         self._thread.start()
@@ -34,8 +35,8 @@ class MessageWorker:
                 self._queue.put_nowait(payload)
                 return True
             except Full:
-                pass
-        self._report("queue_full")
+                self._queue_full_pending = True
+        self._logger.warning("worker.event_failed", code="queue_full")
         return False
 
     def _report(self, code: str) -> None:
@@ -57,10 +58,16 @@ class MessageWorker:
                 self._report("processing_failed")
             finally:
                 self._queue.task_done()
+            with self._lock:
+                report_queue_full = self._queue_full_pending
+                self._queue_full_pending = False
+            if report_queue_full:
+                self._report("queue_full")
 
     def stop(self) -> None:
         with self._lock:
-            if not self._closed:
-                self._closed = True
-                self._queue.put(None)
+            enqueue_stop = not self._closed
+            self._closed = True
+        if enqueue_stop:
+            self._queue.put(None)
         self._thread.join()

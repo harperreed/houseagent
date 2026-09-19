@@ -1,0 +1,18 @@
+#!/bin/sh
+# ABOUTME: Runs reproducible local quality checks for HouseAgent.
+# ABOUTME: Uses locked development tools and keeps live API checks explicit.
+set -eu
+cd "$(dirname "$0")/.."
+case "${1-}" in
+  -h|--help)
+    echo 'Usage: scripts/check'
+    echo 'Runs Ruff, typed signal/worker checks, and the full pytest suite.'
+    echo 'Live broker/API checks are separate; see scripts/check-live --help.'
+    exit 0
+    ;;
+  '') ;;
+  *) echo 'Usage: scripts/check' >&2; exit 2 ;;
+esac
+uv run --locked ruff check houseagent agent.py collector.py web_dashboard.py tests scripts
+uv run --locked mypy --follow-imports=silent houseagent/signals.py houseagent/office_state.py houseagent/judgment.py houseagent/worker.py houseagent/house_bot.py houseagent/agent_listener.py houseagent/tools/camera_tool.py agent.py
+uv run --locked pytest -q

@@ -171,9 +171,11 @@ class JevJudge:
                 ),
                 "worth_saying": Noul(
                     instructions=(
-                        "Is this draft specific, useful, dryly funny, freshly "
-                        "phrased, and worth saying aloud now? Absurd comparison "
-                        "is style, not a factual claim."
+                        "Is this draft worth saying aloud as a brief office "
+                        "observation? A specific useful fact is sufficient; "
+                        "fresh dry humor is welcome but optional. Reject generic "
+                        "insults, forced jokes, and empty commentary. "
+                        "Absurd comparison is style, not a factual claim."
                     )
                 ),
             },

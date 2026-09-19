@@ -1,8 +1,12 @@
+# ABOUTME: Normalizes and filters incoming sensor events for MQTT batches.
+# ABOUTME: Preserves valid observations while containing malformed legacy input.
+
 import time
 import json
 from queue import Queue, Empty
 import structlog
 import os
+from datetime import datetime, timezone
 from houseagent.schemas import SensorMessage, LegacyMessage
 from pydantic import ValidationError
 from houseagent.noise_filter import NoiseFilter
@@ -35,6 +39,7 @@ class MessageBatcher:
         self.anomaly_detector = AnomalyDetector()
 
     def on_message(self, client, userdata, msg):
+        received_at = datetime.now(timezone.utc)
         try:
             message = json.loads(msg.payload)
             self.logger.debug(f"Received message: {message}")
@@ -55,9 +60,16 @@ class MessageBatcher:
             if has_legacy_fields or has_home_assistant_fields:
                 try:
                     # Validate as legacy message first
-                    _ = LegacyMessage(**message)
-                    sensor_msg = SensorMessage.from_legacy(message, self.zone_map)
-                except ValidationError as e:
+                    legacy = LegacyMessage(**message)
+                    normalized = legacy.model_dump(exclude_none=True)
+                    if "state" in message:
+                        normalized["state"] = message["state"]
+                    sensor_msg = SensorMessage.from_legacy(
+                        normalized,
+                        self.zone_map,
+                        default_timestamp=received_at,
+                    )
+                except (AttributeError, TypeError, ValueError, ValidationError) as e:
                     self.logger.warning(
                         "message.validation_failed", error=str(e), payload=message
                     )

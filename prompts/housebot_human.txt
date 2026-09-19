@@ -1,14 +1,8 @@
-# Current state:
+# Evidence:
 {current_state}
 
-# Previous state:
+# Recent narrative:
 {last_state}
 
-Identify what CHANGED between these states. Pick the single most mockable detail:
-- Did someone arrive/leave? Mock their presence or absence.
-- Did temperature shift 0.1 degrees? Exaggerate its insignificance.
-- Did someone grab snacks? Question their life priorities.
-- Did a door open/close? Sarcastically celebrate this achievement.
-- Is the same boring thing still happening? Mock the predictability.
-
-Use ONE of your comedic techniques. Be devastatingly petty about this one specific change.
+Draft one specific, factual line. Return an empty response if the evidence does
+not support one.

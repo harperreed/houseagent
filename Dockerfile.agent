@@ -36,7 +36,9 @@ COPY --from=builder /app/.venv /app/.venv
 
 # Copy application code (changes frequently, but deps are from builder)
 COPY houseagent/ ./houseagent/
-COPY agent.py prompts/ ./
+COPY agent.py ./
+COPY prompts/ ./prompts/
+COPY config/ ./config/
 
 # Run with uv
 CMD ["uv", "run", "agent.py"]

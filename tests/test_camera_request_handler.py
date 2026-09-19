@@ -1,8 +1,14 @@
+# ABOUTME: Checks camera request routing and published sensor envelopes.
+# ABOUTME: Verifies location and capture time survive the collector boundary.
+
 import json
 from datetime import datetime, timezone
 from unittest.mock import Mock, patch
 from houseagent.handlers.camera_request_handler import CameraRequestHandler
 from houseagent.floor_plan import FloorPlanModel
+from houseagent.message_batcher import MessageBatcher
+from houseagent.office_state import OfficeState
+from houseagent.schemas import SensorMessage
 
 
 def test_camera_request_handler_valid_request():
@@ -115,3 +121,39 @@ def test_camera_request_handler_file_read_error():
 
     # Should not publish when file cannot be read
     assert not mqtt_client.publish.called
+
+
+def test_camera_payload_preserves_location_through_batcher_and_reducer():
+    floor_plan = FloorPlanModel.load("config/floor_plan.json")
+    floor_plan.zones["entryway"]["floor"] = 4
+    camera_mqtt = Mock()
+    handler = CameraRequestHandler(floor_plan, camera_mqtt)
+
+    with patch("houseagent.tools.camera_tool.CameraTool.execute") as execute:
+        execute.return_value = {
+            "success": True,
+            "snapshot_path": "/tmp/test.jpg",
+            "analysis": "Door open.",
+        }
+        with patch("builtins.open", create=True) as opened:
+            opened.return_value.__enter__.return_value.read.return_value = b"image"
+            handler.handle_request(json.dumps({"camera_id": "front_entrance"}))
+
+    topic, payload = camera_mqtt.publish.call_args.args
+    collector_mqtt = Mock()
+    batcher = MessageBatcher(collector_mqtt, timeout=60)
+    batcher.on_message(
+        collector_mqtt,
+        None,
+        Mock(topic=topic, payload=payload.encode()),
+    )
+    normalized = batcher.message_queue.get_nowait()
+    message = SensorMessage.model_validate(normalized)
+    event_time = datetime.fromisoformat(message.ts)
+    window = OfficeState().observe([message], event_time)[0]
+
+    assert (window.site_id, window.floor, window.zone_id) == (
+        "default",
+        4,
+        "entryway",
+    )

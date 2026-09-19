@@ -69,6 +69,8 @@ class CameraRequestHandler:
                 "entity_id": f"camera.{camera_id}",
                 "state": "snapshot_captured",
                 "area": zone,
+                "site_id": "default",
+                "floor": floor,
                 "timestamp": captured_at,
                 "attributes": {
                     "zone": zone,

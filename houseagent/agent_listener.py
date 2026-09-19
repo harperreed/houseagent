@@ -1,153 +1,322 @@
-import os
-import structlog
-from houseagent.house_bot import HouseBot
-from houseagent.semantic_memory import SemanticMemory
-from houseagent.situation_builder import SituationBuilder
-from houseagent.floor_plan import FloorPlanModel
-import json
+# ABOUTME: Turns MQTT sensor batches into evidence-first office signal sequences
+# ABOUTME: Uses Jev for judgment and publishes optional reviewed narrative last
+
 from collections import deque
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from typing import Any, cast
+from uuid import uuid4
+
+from pydantic import ValidationError
+import structlog
+
+from houseagent.house_bot import HouseBot
+from houseagent.judgment import JevJudge
+from houseagent.office_state import OfficeState
+from houseagent.schemas import LegacyMessage, SensorMessage
+from houseagent.signals import ErrorCode, EvidenceWindow, OfficeSignal, SignalLocation
+
+
+class PublishError(RuntimeError):
+    """A stable internal error for MQTT rejection or missing acknowledgment."""
 
 
 class AgentListener:
+    """Process accepted MQTT payloads synchronously outside the network callback."""
+
     def __init__(
         self,
-        client,
-        history_size=10,
-        use_semantic_memory=True,
-        semantic_time_window=2,
-    ):
-        self.logger = structlog.getLogger(__name__)
+        client: Any,
+        *,
+        house_bot: Any | None = None,
+        judge: Any | None = None,
+        office_state: OfficeState | None = None,
+        clock: Callable[[], datetime] | None = None,
+        narrative_cooldown_seconds: int | None = None,
+        publish_ack_timeout: float = 5.0,
+    ) -> None:
+        grouping_seconds = self._positive_env("SITUATION_WINDOW_SECONDS", 60)
+        freshness_seconds = self._positive_env("OBSERVATION_FRESHNESS_SECONDS", 300)
+        cooldown_seconds = (
+            self._positive_env("NARRATIVE_COOLDOWN_SECONDS", 120)
+            if narrative_cooldown_seconds is None
+            else narrative_cooldown_seconds
+        )
+        if cooldown_seconds < 1:
+            raise ValueError("NARRATIVE_COOLDOWN_SECONDS must be positive")
+        if publish_ack_timeout <= 0:
+            raise ValueError("publish_ack_timeout must be positive")
+
+        self.logger = structlog.get_logger(__name__)
         self.stopped = False
         self.client = client
-        self.house_bot = HouseBot()
-        self.last_batch_messages = None
+        self.house_bot = house_bot if house_bot is not None else HouseBot()
+        self.judge = judge if judge is not None else JevJudge()
+        self.office_state = office_state or OfficeState(
+            grouping_window=timedelta(seconds=grouping_seconds),
+            freshness=timedelta(seconds=freshness_seconds),
+        )
+        self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self.narrative_cooldown = timedelta(seconds=cooldown_seconds)
+        self.publish_ack_timeout = publish_ack_timeout
+        self.signal_topic = os.getenv("SIGNAL_TOPIC", "houseevents/office/signals")
+        self.notification_topic = os.getenv(
+            "NOTIFICATION_TOPIC", "your/input/topic/here"
+        )
+        self.zone_map = self._zone_map_from_env()
+        self.recent_signals: deque[OfficeSignal] = deque(maxlen=20)
+        self.recent_narratives: deque[str] = deque(maxlen=20)
+        self.last_narrative_at: datetime | None = None
 
-        # Rolling window of message history (user inputs + assistant responses)
-        self.history_size = history_size
-        self.message_history = deque(maxlen=history_size)
+    def on_message(self, client: Any, userdata: Any, msg: Any) -> None:
+        """Preserve the paho callback contract for direct and queued callers."""
+        del client, userdata
+        self.process_payload(msg.payload)
 
-        # Semantic memory for long-term, time-aware search
-        self.use_semantic_memory = use_semantic_memory
-        self.semantic_memory = None
-        if use_semantic_memory:
-            self.semantic_memory = SemanticMemory(
-                time_window_hours=semantic_time_window
-            )
-            self.logger.info(
-                f"Initialized AgentListener with history size: {history_size}, "
-                f"semantic memory: enabled (time window: {semantic_time_window}h)"
-            )
-        else:
-            self.logger.info(
-                f"Initialized AgentListener with history size: {history_size}"
-            )
+    def process_payload(self, payload: bytes | str) -> None:
+        received_at = self._aware_now()
+        raw_messages = self._decode(payload)
+        if raw_messages is None:
+            self._safe_operational("invalid_input")
+            return
 
-        # Situation building
-        self.situation_builder = SituationBuilder()
-        floor_plan_path = os.getenv("FLOOR_PLAN_PATH", "config/floor_plan.json")
-        self.floor_plan = FloorPlanModel.load(floor_plan_path)
-        self.last_situation = None
+        invalid_count = 0
+        messages: list[SensorMessage] = []
+        for raw in raw_messages:
+            try:
+                messages.append(self._normalize_message(raw, received_at))
+            except (AttributeError, TypeError, ValueError, ValidationError):
+                invalid_count += 1
 
-    def on_message(self, client, userdata, msg):
+        windows = self.office_state.prepare(messages, received_at)
+        for prepared in windows:
+            window = self.office_state.stage(prepared)
+            if window is None:
+                continue
+            try:
+                self._process_window(window)
+            except PublishError:
+                self._safe_operational("publish_failed", window=window)
+        for _ in range(invalid_count):
+            self._safe_operational("invalid_input")
+
+    def report_operational(self, error_code: str) -> None:
+        """Publish stable worker errors without payloads or exception details."""
+        if error_code not in {"queue_full", "processing_failed"}:
+            error_code = "processing_failed"
+        self._safe_operational(cast(ErrorCode, error_code))
+
+    def _process_window(self, window: EvidenceWindow) -> None:
+        evidence_ids = [item.id for item in window.observations]
+        location = SignalLocation(
+            site_id=window.site_id,
+            floor=window.floor,
+            zone_id=window.zone_id,
+        )
+        observation = OfficeSignal(
+            id=self._signal_id(),
+            kind="observation",
+            emitted_at=self._aware_now(),
+            observed_at=window.observed_at,
+            location=location,
+            evidence_ids=evidence_ids,
+            observations=window.observations,
+        )
+        self._publish_signal(observation)
+        self.office_state.commit(window)
+
+        if all(
+            item.previous_value is not None and item.previous_value == item.value
+            for item in window.observations
+        ):
+            return
+
         try:
-            batch = json.loads(msg.payload)
-            self.logger.debug(f"Received message: {batch}")
-        except json.JSONDecodeError:
-            self.logger.error(f"Error decoding JSON: {msg.payload}")
+            judgment = self.judge.assess(window, list(self.recent_signals))
+        except Exception:
+            self._safe_operational("judgment_failed", window=window)
             return
 
-        # Extract messages from batch
-        # Support both {"messages": [...]} format and direct message
-        if "messages" in batch:
-            messages = batch["messages"]
-        else:
-            # Legacy format - treat entire payload as single message wrapped in array
-            messages = [batch]
-
-        # Build situation from message batch
-        situation = self.situation_builder.build(messages, self.floor_plan)
-
-        # Prepare the content to process (either situation or fallback to messages)
-        if situation and situation.requires_response():
-            # Convert situation to JSON for prompt
-            content_json = json.dumps(situation.to_prompt_json())
-            self.logger.info(f"Built situation: {content_json}")
-            self.last_situation = situation
-        else:
-            # Fallback to legacy behavior for single messages or when no situation built
-            output = {"messages": messages}
-            content_json = json.dumps(output)
-            self.logger.debug(
-                f"No valid situation built from {len(messages)} messages, using fallback"
-            )
-
-        # Add to semantic memory
-        if self.semantic_memory:
-            self.semantic_memory.add_message(content_json, role="user")
-
-        # Add current content to rolling window history
-        self.message_history.append({"role": "user", "content": content_json})
-
-        # Get semantic context if enabled
-        semantic_context = []
-        if self.semantic_memory:
-            # Search for relevant recent messages
-            semantic_results = self.semantic_memory.search(
-                query=content_json, n_results=3
-            )
-            semantic_context = [
-                f"[Recent context: {r['content']}]" for r in semantic_results
-            ]
-            if semantic_context:
-                self.logger.debug(
-                    f"Found {len(semantic_context)} relevant semantic matches"
-                )
-
-        # Build enhanced message history with semantic context
-        enhanced_history = list(self.message_history)
-        if semantic_context:
-            # Inject semantic context right before the current message
-            context_message = {
-                "role": "user",
-                "content": "Relevant recent history: " + " ".join(semantic_context),
-            }
-            # Insert before the last user message (the current one)
-            if len(enhanced_history) > 0:
-                enhanced_history.insert(-1, context_message)
-
-        # Filter: Ask GPT-5-mini if we should respond
-        should_respond = self.house_bot.should_respond(content_json)
-
-        if not should_respond:
-            self.logger.info("Filter decision: Not responding to this situation")
-            # Track last batch even though we're not responding
-            self.last_batch_messages = content_json
+        activity = OfficeSignal(
+            id=self._signal_id(),
+            kind="activity",
+            emitted_at=self._aware_now(),
+            observed_at=window.observed_at,
+            location=location,
+            evidence_ids=evidence_ids,
+            judgment=judgment,
+        )
+        self._publish_signal(activity)
+        self.recent_signals.append(activity)
+        if not judgment.narrate or self._in_cooldown(self._aware_now()):
             return
 
-        # Generate response
-        last_content_json = (
-            json.dumps(self.last_situation.to_prompt_json())
-            if self.last_situation
-            else self.last_batch_messages
+        try:
+            draft = self.house_bot.generate_response(
+                window.model_dump(mode="json"),
+                list(self.recent_narratives),
+            )
+        except Exception:
+            self._safe_operational("narrative_failed", window=window)
+            return
+        if not draft:
+            return
+
+        try:
+            accepted = self.judge.review(window, draft, list(self.recent_narratives))
+        except Exception:
+            self._safe_operational("review_failed", window=window)
+            return
+        if not accepted:
+            return
+
+        narrative = OfficeSignal(
+            id=self._signal_id(),
+            kind="narrative",
+            emitted_at=self._aware_now(),
+            observed_at=window.observed_at,
+            location=location,
+            evidence_ids=evidence_ids,
+            text=draft,
+            parent_signal_id=activity.id,
         )
-        response = self.house_bot.generate_response(
-            content_json, last_content_json, enhanced_history
+        self._publish_signal(narrative)
+        try:
+            self._publish(self.notification_topic, draft)
+        except Exception:
+            self._safe_operational("publish_failed", window=window)
+            return
+        self.last_narrative_at = self._aware_now()
+        self.recent_narratives.append(draft)
+
+    def _publish_signal(self, signal: OfficeSignal) -> None:
+        self._publish(self.signal_topic, signal.model_dump_json())
+
+    def _publish(self, topic: str, payload: str) -> None:
+        try:
+            result = self.client.publish(topic, payload, qos=1)
+            if getattr(result, "rc", 0) != 0:
+                raise PublishError("MQTT publish was not accepted")
+            result.wait_for_publish(self.publish_ack_timeout)
+            if not result.is_published():
+                raise PublishError("MQTT publish acknowledgment timed out")
+        except PublishError:
+            raise
+        except Exception as error:
+            raise PublishError("MQTT publish failed") from error
+
+    def _safe_operational(
+        self,
+        error_code: ErrorCode,
+        *,
+        window: EvidenceWindow | None = None,
+    ) -> None:
+        try:
+            self._publish_operational(error_code, window=window)
+        except PublishError:
+            self.logger.warning(
+                "operational_signal.publish_failed", error_code=error_code
+            )
+
+    def _publish_operational(
+        self,
+        error_code: ErrorCode,
+        *,
+        window: EvidenceWindow | None = None,
+    ) -> None:
+        now = self._aware_now()
+        location = SignalLocation(
+            site_id=window.site_id if window else "unknown",
+            floor=window.floor if window else 0,
+            zone_id=window.zone_id if window else "unknown",
+        )
+        signal = OfficeSignal(
+            id=self._signal_id(),
+            kind="operational",
+            emitted_at=now,
+            observed_at=window.observed_at if window else now,
+            location=location,
+            evidence_ids=([item.id for item in window.observations] if window else []),
+            error_code=error_code,
+        )
+        self._publish_signal(signal)
+
+    def _normalize_message(self, raw: Any, received_at: datetime) -> SensorMessage:
+        if not isinstance(raw, dict):
+            raise TypeError("sensor message must be an object")
+        required = {"ts", "sensor_id", "sensor_type", "zone_id", "value"}
+        if required.issubset(raw):
+            return SensorMessage.model_validate(raw)
+        if "sensor" in raw or "entity_id" in raw:
+            legacy = LegacyMessage.model_validate(raw)
+            normalized = legacy.model_dump(exclude_none=True)
+            if "state" in raw:
+                normalized["state"] = raw["state"]
+            if "entity_id" in raw and not normalized.get("entity_id"):
+                raise ValueError("legacy entity_id must be nonempty")
+            return SensorMessage.from_legacy(
+                normalized,
+                self.zone_map,
+                default_timestamp=received_at,
+            )
+        raise ValueError("unrecognized sensor message")
+
+    @staticmethod
+    def _zone_map_from_env() -> dict[str, str]:
+        raw = os.getenv("ZONE_MAP", "{}")
+        try:
+            value = json.loads(raw)
+        except json.JSONDecodeError as error:
+            raise ValueError("ZONE_MAP must be valid JSON") from error
+        if not isinstance(value, dict) or not all(
+            isinstance(key, str) and isinstance(zone, str)
+            for key, zone in value.items()
+        ):
+            raise ValueError("ZONE_MAP must map strings to strings")
+        return value
+
+    @staticmethod
+    def _decode(payload: bytes | str) -> list[Any] | None:
+        try:
+            decoded = json.loads(payload)
+        except (TypeError, UnicodeDecodeError, json.JSONDecodeError):
+            return None
+        if not isinstance(decoded, dict):
+            return None
+        if "messages" in decoded:
+            if not isinstance(decoded["messages"], list):
+                return None
+            return decoded["messages"]
+        return [decoded]
+
+    def _in_cooldown(self, now: datetime) -> bool:
+        return (
+            self.last_narrative_at is not None
+            and now - self.last_narrative_at < self.narrative_cooldown
         )
 
-        # Track last batch
-        self.last_batch_messages = content_json
+    def _aware_now(self) -> datetime:
+        now = self.clock()
+        if now.tzinfo is None or now.utcoffset() is None:
+            raise ValueError("clock must return a timezone-aware datetime")
+        return now.astimezone(timezone.utc)
 
-        # Add assistant response to both histories
-        self.message_history.append({"role": "assistant", "content": response})
-        if self.semantic_memory:
-            self.semantic_memory.add_message(response, role="assistant")
+    @staticmethod
+    def _positive_env(name: str, default: int) -> int:
+        raw = os.getenv(name, str(default))
+        try:
+            value = int(raw)
+        except ValueError as error:
+            raise ValueError(f"{name} must be an integer") from error
+        if value < 1:
+            raise ValueError(f"{name} must be positive")
+        return value
 
-        self.logger.info(
-            f"Message history size: {len(self.message_history)}/{self.history_size}"
-        )
+    @staticmethod
+    def _signal_id() -> str:
+        return f"sig_{uuid4().hex}"
 
-        topic = os.getenv("NOTIFICATION_TOPIC", "your/input/topic/here")
-        self.client.publish(topic, response)
-
-    def stop(self):
+    def stop(self) -> None:
         self.stopped = True

@@ -2,20 +2,22 @@
 # ABOUTME: Supports new office format and legacy home automation format
 
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Annotated, Any, Dict, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints
+
+SensorIdentity = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
-def _strip_none_values(d: Dict[str, Any]) -> Dict[str, Any]:
+def _strip_none_values(d: Dict[str, Any] | None) -> Dict[str, Any]:
     """Remove keys whose values are None or the string 'None' (Home Assistant artifact)."""
-    return {k: v for k, v in d.items() if v is not None and v != "None"}
+    return {k: v for k, v in (d or {}).items() if v is not None and v != "None"}
 
 
-def _legacy_timestamp(raw: Any = None) -> str:
+def _legacy_timestamp(raw: Any = None, default: Any = None) -> str:
     """Return an aware timestamp, treating naive source values as system local time."""
     if raw is None:
-        return datetime.now(timezone.utc).isoformat()
+        raw = default if default is not None else datetime.now(timezone.utc)
     parsed = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         return parsed.astimezone().astimezone(timezone.utc).isoformat()
@@ -37,22 +39,24 @@ class LegacyMessage(BaseModel):
     area: Optional[str] = None
     timestamp: Optional[str] = None
     attributes: Optional[Dict[str, Any]] = None
+    site_id: Optional[SensorIdentity] = None
+    floor: Optional[int] = None
 
 
 class SensorMessage(BaseModel):
     """Enhanced format for office sensor messages"""
 
     ts: str
-    sensor_id: str
-    sensor_type: str
-    zone_id: str
-    site_id: str = "hq"
+    sensor_id: SensorIdentity
+    sensor_type: SensorIdentity
+    zone_id: SensorIdentity
+    site_id: SensorIdentity = "hq"
     floor: int = 1
     value: Dict[str, Any]
     quality: Optional[Dict[str, Any]] = None
 
     @classmethod
-    def from_legacy(cls, msg: Dict, zone_map: Dict):
+    def from_legacy(cls, msg: Dict, zone_map: Dict, *, default_timestamp: Any = None):
         """Convert legacy message to new format (handles both old and Home Assistant formats)"""
         # Home Assistant format
         if "entity_id" in msg:
@@ -65,10 +69,12 @@ class SensorMessage(BaseModel):
             )
 
             return cls(
-                ts=_legacy_timestamp(msg.get("timestamp")),
+                ts=_legacy_timestamp(msg.get("timestamp"), default_timestamp),
                 sensor_id=msg.get("entity_id", "unknown"),
                 sensor_type=sensor_type,
                 zone_id=zone_map.get(msg.get("area"), msg.get("area", "unknown")),
+                site_id=msg.get("site_id", "hq"),
+                floor=msg.get("floor", 1),
                 value={
                     "state": msg.get("to_state", msg.get("state")),
                     "previous_state": msg.get("from_state"),
@@ -78,9 +84,11 @@ class SensorMessage(BaseModel):
 
         # Old format
         return cls(
-            ts=_legacy_timestamp(),
+            ts=_legacy_timestamp(default=default_timestamp),
             sensor_id=msg.get("sensor", "unknown"),
             sensor_type=msg.get("sensor", "unknown"),
             zone_id=zone_map.get(msg.get("room"), "unknown"),
+            site_id=msg.get("site_id", "hq"),
+            floor=msg.get("floor", 1),
             value={"reading": msg.get("value")},
         )

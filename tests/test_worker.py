@@ -1,7 +1,7 @@
 # ABOUTME: Exercises bounded background processing with real threads and queues.
 # ABOUTME: Verifies ordering, overflow reporting, failure isolation, and shutdown.
 
-from threading import Event
+from threading import Event, Thread, current_thread
 
 from houseagent import worker
 
@@ -32,11 +32,12 @@ def test_full_queue_rejects_without_blocking_and_reports_overflow(capsys):
         assert entered.wait(2)
         assert runner.submit(b"queued")
         assert not runner.submit(b"overflow")
-        assert failures == ["queue_full"]
+        assert failures == []
     finally:
         release.set()
         runner.stop()
     assert received == [b"running", b"queued"]
+    assert failures == ["queue_full"]
     assert "queue_full" in capsys.readouterr().out
 
 
@@ -68,3 +69,51 @@ def test_worker_rejects_unbounded_queue():
 
     with pytest.raises(ValueError):
         worker.MessageWorker(lambda payload: None, max_queue_size=0)
+
+
+def test_queue_overflow_reporting_runs_on_worker_thread():
+    entered, release, reported = Event(), Event(), Event()
+    report_threads = []
+
+    def process(payload):
+        entered.set()
+        assert release.wait(2)
+
+    def report(code):
+        report_threads.append((code, current_thread().name))
+        reported.set()
+
+    runner = worker.MessageWorker(process, report, max_queue_size=1)
+    try:
+        assert runner.submit(b"running")
+        assert entered.wait(2)
+        assert runner.submit(b"queued")
+        assert not runner.submit(b"overflow")
+        assert not reported.is_set()
+        release.set()
+        assert reported.wait(2)
+    finally:
+        release.set()
+        runner.stop()
+
+    assert report_threads == [("queue_full", "office-events")]
+
+
+def test_stop_does_not_deadlock_when_queue_is_full():
+    entered, release = Event(), Event()
+
+    def process(payload):
+        entered.set()
+        assert release.wait(2)
+
+    runner = worker.MessageWorker(process, max_queue_size=1)
+    assert runner.submit(b"running")
+    assert entered.wait(2)
+    assert runner.submit(b"queued")
+
+    stopping = Thread(target=runner.stop)
+    stopping.start()
+    release.set()
+    stopping.join(2)
+
+    assert not stopping.is_alive()

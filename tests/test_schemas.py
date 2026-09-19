@@ -5,6 +5,29 @@ import pytest
 from houseagent.schemas import SensorMessage, LegacyMessage
 
 
+@pytest.mark.parametrize("field", ["sensor_id", "sensor_type", "zone_id", "site_id"])
+@pytest.mark.parametrize("empty", ["", "   "])
+def test_sensor_identity_cannot_be_blank(field, empty):
+    data = dict(
+        ts="2026-09-19T12:00:00Z",
+        sensor_id="temperature",
+        sensor_type="temperature",
+        zone_id="lab",
+        site_id="hq",
+        value={"celsius": 22},
+    )
+    data[field] = empty
+    with pytest.raises(ValueError):
+        SensorMessage.model_validate(data)
+
+
+def test_home_assistant_null_attributes_are_empty():
+    sensor = SensorMessage.from_legacy(
+        {"entity_id": "sensor.temperature", "to_state": "22", "attributes": None}, {}
+    )
+    assert sensor.value["attributes"] == {}
+
+
 def test_sensor_message_valid():
     """Test SensorMessage accepts valid office sensor data"""
     msg = SensorMessage(
@@ -101,6 +124,27 @@ def test_camera_style_entity_uses_state_when_to_state_is_absent():
 
     assert msg.zone_id == "entryway"
     assert msg.value["state"] == "captured"
+
+
+def test_legacy_message_preserves_optional_site_and_floor():
+    payload = {
+        "entity_id": "camera.loading_dock",
+        "state": "captured",
+        "area": "dock",
+        "site_id": "warehouse",
+        "floor": 3,
+    }
+
+    legacy = LegacyMessage.model_validate(payload)
+    msg = SensorMessage.from_legacy(
+        legacy.model_dump(exclude_none=True) | {"state": payload["state"]},
+        {},
+        default_timestamp="2026-09-19T17:00:00Z",
+    )
+
+    assert msg.site_id == "warehouse"
+    assert msg.floor == 3
+    assert msg.zone_id == "dock"
 
 
 def test_strip_none_string_from_attributes():

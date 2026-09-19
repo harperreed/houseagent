@@ -84,9 +84,23 @@ class OfficeState:
     def observe(
         self, messages: list[SensorMessage], now: datetime
     ) -> list[EvidenceWindow]:
-        """Normalize, deduplicate, reduce, and group one input batch."""
+        """Reduce and commit a batch for callers without delivery transactions."""
+        committed = []
+        for window in self.prepare(messages, now):
+            staged = self.stage(window)
+            if staged is not None:
+                self.commit(staged)
+                committed.append(staged)
+        return committed
+
+    def prepare(
+        self, messages: list[SensorMessage], now: datetime
+    ) -> list[EvidenceWindow]:
+        """Build candidate windows without changing committed sensor state."""
         now = self._normalize_now(now)
         self._prune(now)
+        working_state = deepcopy(self._state)
+        working_seen = set(self._seen)
         candidates: list[tuple[SensorMessage, datetime, dict[str, Any], str]] = []
         cutoff = now - self.freshness
         for message in messages:
@@ -112,7 +126,7 @@ class OfficeState:
         )
         by_location: dict[PartitionKey, list[EvidenceObservation]] = defaultdict(list)
         for message, timestamp, value, evidence_id in candidates:
-            if evidence_id in self._seen:
+            if evidence_id in working_seen:
                 continue
             sensor_key = (
                 message.site_id,
@@ -120,7 +134,7 @@ class OfficeState:
                 message.zone_id,
                 message.sensor_id,
             )
-            previous = self._state.get(sensor_key)
+            previous = working_state.get(sensor_key)
             if previous is not None and timestamp <= previous[0]:
                 continue
             observation = EvidenceObservation(
@@ -138,11 +152,9 @@ class OfficeState:
                 message.sensor_id if message.zone_id.lower() == "unknown" else "",
             )
             by_location[location].append(observation)
-            self._state[sensor_key] = (timestamp, deepcopy(value))
-            self._state.move_to_end(sensor_key)
-            self._seen[evidence_id] = timestamp
-            self._seen.move_to_end(evidence_id)
-            self._enforce_bounds()
+            working_state[sensor_key] = (timestamp, deepcopy(value))
+            working_state.move_to_end(sensor_key)
+            working_seen.add(evidence_id)
 
         windows: list[EvidenceWindow] = []
         for location in sorted(by_location):
@@ -168,6 +180,57 @@ class OfficeState:
                 )
                 start = end
         return windows
+
+    def stage(self, window: EvidenceWindow) -> EvidenceWindow | None:
+        """Rebase a prepared window on state confirmed by prior publications."""
+        working_state = deepcopy(self._state)
+        observations: list[EvidenceObservation] = []
+        for observation in window.observations:
+            if observation.id in self._seen:
+                continue
+            sensor_key = (
+                window.site_id,
+                window.floor,
+                window.zone_id,
+                observation.sensor_id,
+            )
+            previous = working_state.get(sensor_key)
+            if previous is not None and observation.timestamp <= previous[0]:
+                continue
+            staged = observation.model_copy(
+                update={"previous_value": deepcopy(previous[1]) if previous else None}
+            )
+            observations.append(staged)
+            working_state[sensor_key] = (
+                observation.timestamp,
+                deepcopy(observation.value),
+            )
+        if not observations:
+            return None
+        return window.model_copy(
+            update={
+                "observed_at": observations[-1].timestamp,
+                "observations": observations,
+            }
+        )
+
+    def commit(self, window: EvidenceWindow) -> None:
+        """Record a window only after its observation signal is acknowledged."""
+        for observation in window.observations:
+            sensor_key = (
+                window.site_id,
+                window.floor,
+                window.zone_id,
+                observation.sensor_id,
+            )
+            self._state[sensor_key] = (
+                observation.timestamp,
+                deepcopy(observation.value),
+            )
+            self._state.move_to_end(sensor_key)
+            self._seen[observation.id] = observation.timestamp
+            self._seen.move_to_end(observation.id)
+            self._enforce_bounds()
 
     @staticmethod
     def _normalize_now(now: datetime) -> datetime:

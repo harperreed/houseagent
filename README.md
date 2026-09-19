@@ -1,6 +1,15 @@
 # HouseBot
 
-HouseBot is an AI-driven smart home assistant that notifies users about events happening in their house. The assistant receives updates about the house state through MQTT and uses the GPT-based ChatBot to generate human-readable, concise, and playful notifications. The notifications are sent back to the specified MQTT topic.
+HouseBot observes office activity through MQTT. It emits structured observations
+and Jev judgments, with optional short narrative written by a separate text model.
+
+The current contract, setup, model settings, and failure policy are documented in
+[Office signals](docs/office-signals.md). Use `scripts/check` for local validation
+and `scripts/check-live` for the isolated real broker/API scenario.
+
+The implementation notes below describe the earlier home-assistant pipeline;
+the office-signal guide supersedes their model routing and notification filtering
+instructions.
 
 ## Features
 

@@ -1,3 +1,6 @@
+# ABOUTME: Checks dashboard MQTT classification and web routes.
+# ABOUTME: Verifies structured signals reach the intended dashboard view.
+
 import json
 import os
 import pytest

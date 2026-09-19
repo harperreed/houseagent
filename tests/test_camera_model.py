@@ -76,3 +76,17 @@ def test_camera_uses_vision_model_and_sends_image(tmp_path, monkeypatch, overrid
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+def test_missing_camera_override_uses_shared_observation_prompt(
+    tmp_path, monkeypatch, capsys
+):
+    from pathlib import Path
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("CAMERA_VISION_PROMPT", str(tmp_path / "missing.txt"))
+    camera = CameraTool(FloorPlanModel.load("config/floor_plan.json"))
+    assert (
+        camera.vision_prompt_template == Path("prompts/camera_vision.txt").read_text()
+    )
+    assert "Camera vision prompt not found" in capsys.readouterr().out

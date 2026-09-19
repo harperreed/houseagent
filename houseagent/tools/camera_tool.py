@@ -5,6 +5,7 @@ import os
 import subprocess
 import tempfile
 import base64
+from pathlib import Path
 from typing import Dict, Any
 import structlog
 from openai import OpenAI
@@ -31,15 +32,10 @@ class CameraTool:
                 self.vision_prompt_template = f.read()
         except FileNotFoundError:
             self.logger.warning(f"Camera vision prompt not found: {prompt_path}")
-            self.vision_prompt_template = """You are analyzing a security camera snapshot from {camera_name} in the {zone_name} area.
-
-Describe what you see in 1-2 concise sentences. Focus on:
-- People: How many, what they're doing
-- Activity: Normal office work vs unusual behavior
-- Objects: Anything out of place or noteworthy
-- Safety concerns: Any hazards or security issues
-
-Be direct and specific. Skip pleasantries."""
+            default_prompt = (
+                Path(__file__).resolve().parents[2] / "prompts/camera_vision.txt"
+            )
+            self.vision_prompt_template = default_prompt.read_text()
 
         # Check if cameras have RTSP URLs configured
         if not self.floor_plan.cameras or not any(
@@ -173,6 +169,7 @@ Be direct and specific. Skip pleasantries."""
                             {"type": "input_text", "text": prompt},
                             {
                                 "type": "input_image",
+                                "detail": "auto",
                                 "image_url": f"data:image/jpeg;base64,{image_data}",
                             },
                         ],

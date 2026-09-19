@@ -1,3 +1,6 @@
+# ABOUTME: Checks sensor collection, normalization, and batch publication.
+# ABOUTME: Covers malformed input recovery and legacy event handling.
+
 import unittest
 from unittest.mock import patch, MagicMock
 import json
@@ -55,6 +58,37 @@ class TestMessageBatcher(unittest.TestCase):
         self.assertFalse(self.message_batcher.stopped)
         self.message_batcher.stop()
         self.assertTrue(self.message_batcher.stopped)
+
+    def test_bad_legacy_timestamp_does_not_break_next_callback(self):
+        bad = MagicMock()
+        bad.payload = json.dumps(
+            {
+                "entity_id": "binary_sensor.door",
+                "timestamp": "yesterday-ish",
+                "area": "lobby",
+                "to_state": "open",
+            }
+        ).encode()
+        good = MagicMock()
+        good.payload = json.dumps(
+            {
+                "ts": "2026-09-19T17:00:00Z",
+                "sensor_id": "door-2",
+                "sensor_type": "contact",
+                "zone_id": "lobby",
+                "value": {"state": "open"},
+            }
+        ).encode()
+
+        self.message_batcher.on_message(self.mock_client, None, bad)
+        self.message_batcher.on_message(self.mock_client, None, good)
+
+        queued = [
+            self.message_batcher.message_queue.get_nowait(),
+            self.message_batcher.message_queue.get_nowait(),
+        ]
+        self.assertTrue(queued[0]["validation_failed"])
+        self.assertEqual(queued[1]["sensor_id"], "door-2")
 
 
 if __name__ == "__main__":

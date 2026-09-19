@@ -1,47 +1,90 @@
-import unittest
-from unittest.mock import patch, MagicMock
+# ABOUTME: Checks the listener's preserved MQTT callback and lifecycle contracts
+# ABOUTME: Verifies valid and invalid input become structured signal publications
+
 import json
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
 from houseagent.agent_listener import AgentListener
+from houseagent.signals import Judgment
 
 
-class TestAgentListener(unittest.TestCase):
-    @patch("houseagent.agent_listener.HouseBot")
-    def setUp(self, mock_house_bot):
-        self.mock_client = MagicMock()
-        self.agent_listener = AgentListener(self.mock_client)
-
-    @patch("houseagent.agent_listener.HouseBot")
-    def test_initialization(self, mock_house_bot):
-        agent_listener = AgentListener(self.mock_client)
-        self.assertIsNotNone(agent_listener.logger)
-        self.assertFalse(agent_listener.stopped)
-        self.assertEqual(agent_listener.client, self.mock_client)
-        self.assertIsNotNone(agent_listener.house_bot)
-        self.assertIsNone(agent_listener.last_batch_messages)
-
-    @patch("houseagent.agent_listener.HouseBot")
-    def test_on_message(self, mock_house_bot):
-        mock_house_bot_instance = MagicMock()
-        mock_house_bot.return_value = mock_house_bot_instance
-        mock_house_bot_instance.generate_response.return_value = "Mocked response"
-
-        agent_listener = AgentListener(self.mock_client)
-
-        mock_msg = MagicMock()
-        mock_msg.payload = json.dumps({"text": "Test message"})
-
-        agent_listener.on_message(self.mock_client, None, mock_msg)
-
-        mock_house_bot_instance.generate_response.assert_called_once()
-        self.mock_client.publish.assert_called_once()
-
-    @patch("houseagent.agent_listener.HouseBot")
-    def test_stop(self, mock_house_bot):
-        agent_listener = AgentListener(self.mock_client)
-        self.assertFalse(agent_listener.stopped)
-        agent_listener.stop()
-        self.assertTrue(agent_listener.stopped)
+NOW = datetime(2026, 9, 19, 17, 0, tzinfo=timezone.utc)
 
 
-if __name__ == "__main__":
-    unittest.main()
+class Client:
+    def __init__(self):
+        self.published = []
+
+    def publish(self, topic, payload, qos=0):
+        self.published.append((topic, json.loads(payload), qos))
+        return Receipt()
+
+
+class Receipt:
+    rc = 0
+
+    def wait_for_publish(self, timeout):
+        pass
+
+    def is_published(self):
+        return True
+
+
+class QuietJudge:
+    def assess(self, window, recent_signals):
+        return Judgment(
+            category="equipment",
+            significance="routine",
+            narrate=False,
+            confidence=0.9,
+            model="jev-test",
+        )
+
+
+def listener(client):
+    return AgentListener(
+        client,
+        judge=QuietJudge(),
+        house_bot=SimpleNamespace(),
+        clock=lambda: NOW,
+    )
+
+
+def test_mqtt_callback_publishes_observation_before_activity():
+    client = Client()
+    service = listener(client)
+    msg = SimpleNamespace(
+        payload=json.dumps(
+            {
+                "ts": NOW.isoformat(),
+                "sensor_id": "door-1",
+                "sensor_type": "contact",
+                "zone_id": "lobby",
+                "value": {"state": "open"},
+            }
+        ).encode()
+    )
+
+    service.on_message(client, None, msg)
+
+    assert [payload["kind"] for _, payload, _ in client.published] == [
+        "observation",
+        "activity",
+    ]
+    assert all(qos == 1 for _, _, qos in client.published)
+
+
+def test_invalid_json_emits_structured_operational_signal():
+    client = Client()
+    service = listener(client)
+
+    service.on_message(client, None, SimpleNamespace(payload=b"not-json"))
+
+    assert client.published[0][1]["error_code"] == "invalid_input"
+
+
+def test_stop_sets_flag():
+    service = listener(Client())
+    service.stop()
+    assert service.stopped

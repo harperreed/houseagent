@@ -1,98 +1,162 @@
+# ABOUTME: Runs the MQTT office-signal service and routes callbacks to one worker
+# ABOUTME: Initializes network resources in main and drains accepted work on shutdown
+
+from __future__ import annotations
+
 import os
-import paho.mqtt.client as mqtt
-import logging
+import signal
+from threading import Event
+from typing import Any
+
 from dotenv import load_dotenv
-import time
+import paho.mqtt.client as mqtt
 import structlog
 
 from houseagent.agent_listener import AgentListener
-from houseagent.handlers.camera_request_handler import CameraRequestHandler
 from houseagent.floor_plan import FloorPlanModel
+from houseagent.handlers.camera_request_handler import CameraRequestHandler
+from houseagent.worker import MessageWorker
 
-# Load configuration from .env file
-load_dotenv()
 
-# Set up basic logging configuration
 logger = structlog.get_logger(__name__)
+_JOB_SEPARATOR = b"\0"
 
 
-def on_connect(client, userdata, flags, reason_code, properties):
-    """Handle MQTT connection (VERSION2 callback)"""
-    logger.info("Connected to MQTT broker", reason_code=reason_code)
-    topic = os.getenv("MESSAGE_BUNDLE_TOPIC", "your/input/topic/here")
-    logger.debug(f"Subscribing to topic: {topic}")
-    client.subscribe(topic)
-    logger.info(f"Connected. Subscribed to topic: {topic}")
-
-    # Subscribe camera request handler
-    camera_handler.subscribe()
-
-
-def on_message(client, userdata, msg):
-    logger.info("Received message")
-    logger.debug(f"Message: {msg.payload}")
-
-    # Route camera request messages to camera handler
-    if msg.topic == CameraRequestHandler.CAMERA_REQUEST_TOPIC:
-        camera_handler.handle_request(msg.payload.decode("utf-8"))
-    else:
-        agent_client.on_message(client, userdata, msg)
+def queue_size_from_env() -> int:
+    raw = os.getenv("MAX_QUEUE_SIZE", "100")
+    try:
+        value = int(raw)
+    except ValueError as error:
+        raise ValueError("MAX_QUEUE_SIZE must be an integer") from error
+    if value < 1:
+        raise ValueError("MAX_QUEUE_SIZE must be positive")
+    return value
 
 
-def on_disconnect(client, userdata, disconnect_flags, reason_code, properties):
-    """Handle MQTT disconnection (VERSION2 callback)"""
-    logger.info("mqtt.disconnected", reason_code=reason_code)
-    if reason_code != 0:
-        logger.error("mqtt.unexpected_disconnect", reason_code=reason_code)
-        # Library handles automatic reconnection via reconnect_delay_set()
+class AgentRuntime:
+    """Own callbacks and the single FIFO that protects the MQTT network loop."""
+
+    def __init__(
+        self,
+        client: Any,
+        *,
+        listener: AgentListener | Any,
+        camera_handler: CameraRequestHandler | Any,
+        max_queue_size: int,
+    ) -> None:
+        self.client = client
+        self.listener = listener
+        self.camera_handler = camera_handler
+        self.bundle_topic = os.getenv("MESSAGE_BUNDLE_TOPIC", "your/input/topic/here")
+        self.worker = MessageWorker(
+            self._process_job,
+            self.listener.report_operational,
+            max_queue_size=max_queue_size,
+        )
+
+    def on_connect(
+        self,
+        client: Any,
+        userdata: Any,
+        flags: Any,
+        reason_code: Any,
+        properties: Any,
+    ) -> None:
+        del userdata, flags, properties
+        logger.info("mqtt.connected", reason_code=reason_code)
+        client.subscribe(self.bundle_topic)
+        self.camera_handler.subscribe()
+
+    def on_message(self, client: Any, userdata: Any, msg: Any) -> None:
+        del client, userdata
+        topic = str(msg.topic).encode("utf-8")
+        payload = bytes(msg.payload)
+        self.worker.submit(topic + _JOB_SEPARATOR + payload)
+
+    @staticmethod
+    def on_disconnect(
+        client: Any,
+        userdata: Any,
+        disconnect_flags: Any,
+        reason_code: Any,
+        properties: Any,
+    ) -> None:
+        del client, userdata, disconnect_flags, properties
+        logger.info("mqtt.disconnected", reason_code=reason_code)
+        if reason_code != 0:
+            logger.error("mqtt.unexpected_disconnect", reason_code=reason_code)
+
+    def _process_job(self, job: bytes) -> None:
+        topic_bytes, payload = job.split(_JOB_SEPARATOR, 1)
+        topic = topic_bytes.decode("utf-8")
+        if topic == self.camera_handler.CAMERA_REQUEST_TOPIC:
+            self.camera_handler.handle_request(payload.decode("utf-8"))
+        else:
+            self.listener.process_payload(payload)
+
+    def shutdown(self) -> None:
+        """Stop accepting work, drain it, then close the MQTT transport."""
+        self.worker.stop()
+        self.listener.stop()
+        self.client.loop_stop()
+        self.client.disconnect()
 
 
-# Use configurable client ID to prevent collisions
-client_id = os.getenv("MQTT_AGENT_CLIENT_ID", "housebot-agent")
-client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id)
+def build_runtime(client: Any) -> AgentRuntime:
+    floor_plan_path = os.getenv("FLOOR_PLAN_PATH", "config/floor_plan.json")
+    floor_plan = FloorPlanModel.load(floor_plan_path)
+    listener = AgentListener(client)
+    camera_handler = CameraRequestHandler(floor_plan, client)
+    return AgentRuntime(
+        client,
+        listener=listener,
+        camera_handler=camera_handler,
+        max_queue_size=queue_size_from_env(),
+    )
 
-client.on_connect = on_connect
-client.on_message = on_message
-client.on_disconnect = on_disconnect
 
-# Enable automatic reconnection with exponential backoff
-client.reconnect_delay_set(min_delay=1, max_delay=120)
+def build_client() -> mqtt.Client:
+    client_id = os.getenv("MQTT_AGENT_CLIENT_ID", "housebot-agent")
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id)
+    client.reconnect_delay_set(min_delay=1, max_delay=120)
+    username = os.getenv("MQTT_USERNAME")
+    password = os.getenv("MQTT_PASSWORD")
+    if username and password:
+        client.username_pw_set(username, password)
+        logger.info("mqtt.auth_configured", username=username)
+    return client
 
-# Set up authentication if credentials are provided
-mqtt_username = os.getenv("MQTT_USERNAME")
-mqtt_password = os.getenv("MQTT_PASSWORD")
-if mqtt_username and mqtt_password:
-    client.username_pw_set(mqtt_username, mqtt_password)
-    logger.info("mqtt.auth_configured", username=mqtt_username)
 
-broker_address = os.getenv("MQTT_BROKER_ADDRESS", "localhost")
-port_number = int(os.getenv("MQTT_PORT", 1883))
-keep_alive_interval = int(os.getenv("MQTT_KEEP_ALIVE_INTERVAL", 60))
+def main() -> None:
+    load_dotenv()
+    client = build_client()
+    runtime = build_runtime(client)
+    client.on_connect = runtime.on_connect
+    client.on_message = runtime.on_message
+    client.on_disconnect = runtime.on_disconnect
 
-# Initialize camera request handler before connecting to prevent race condition
-floor_plan_path = os.getenv("FLOOR_PLAN_PATH", "config/floor_plan.json")
-floor_plan = FloorPlanModel.load(floor_plan_path)
-camera_handler = CameraRequestHandler(floor_plan, client)
+    broker = os.getenv("MQTT_BROKER_ADDRESS", "localhost")
+    port = int(os.getenv("MQTT_PORT", "1883"))
+    keepalive = int(os.getenv("MQTT_KEEP_ALIVE_INTERVAL", "60"))
+    stop_requested = Event()
 
-logger.info(
-    "mqtt.connecting",
-    broker=broker_address,
-    port=port_number,
-    keepalive=keep_alive_interval,
-)
-client.connect(broker_address, port_number, keep_alive_interval)
-logger.info("mqtt.connect_initiated")
+    def request_stop(signum: int, frame: Any) -> None:
+        del signum, frame
+        stop_requested.set()
 
-agent_client = AgentListener(client)
+    previous_sigterm = signal.signal(signal.SIGTERM, request_stop)
+    logger.info("mqtt.connecting", broker=broker, port=port, keepalive=keepalive)
+    try:
+        client.connect(broker, port, keepalive)
+        client.loop_start()
+        while not stop_requested.wait(0.5):
+            pass
+    except KeyboardInterrupt:
+        stop_requested.set()
+    finally:
+        signal.signal(signal.SIGTERM, previous_sigterm)
+        runtime.shutdown()
 
-client.loop_start()
 
-try:
-    while not agent_client.stopped:
-        time.sleep(1)
-except KeyboardInterrupt:
-    logging.info("Shutting down...")
-    agent_client.stop()
-
-client.loop_stop()
-client.disconnect()
+if __name__ == "__main__":
+    main()

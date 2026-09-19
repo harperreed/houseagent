@@ -5,6 +5,7 @@
 - Docker and Docker Compose
 - MQTT broker accessible from container
 - OpenAI API key
+- TypeSafe API key for Jev judgments
 - Floor plan JSON configured
 
 ## Configuration
@@ -17,10 +18,20 @@ cp .env.example .env
 2. Edit `.env` with your settings:
    - MQTT broker address
    - OpenAI API key
+   - TypeSafe API key and the settings in [Office signals](office-signals.md)
    - Floor plan path
    - Camera RTSP URLs (if using camera tools)
 
 3. Create floor plan config at `config/floor_plan.json`
+
+4. Run `scripts/check` and `scripts/check-live` before deployment. The live check
+   starts a disposable local broker and uses validation topics. It does not
+   publish on your office broker.
+
+The agent image includes prompts and the default floor plan. Compose's existing
+mounts can override them. Set `SIGNAL_TOPIC` for structured events and keep
+`NOTIFICATION_TOPIC` for plain-text speech consumers. Restarting loses in-memory
+sensor state and narrative cooldown; this version is not a durable event store.
 
 ## Docker Deployment
 
@@ -40,13 +51,14 @@ docker-compose down
 
 ## Monitoring
 
-Logs are structured JSON via structlog. Key events:
+The agent logs connection events through structlog (`mqtt.connected`,
+`mqtt.disconnected`, and `mqtt.unexpected_disconnect`). Monitor `SIGNAL_TOPIC`
+for observation, activity, narrative, and operational envelopes.
 
-- `message.validated` - Message passed validation
-- `message.filtered` - Message suppressed by noise filter
-- `situation.built` - Situation created from batch
-- `tool.executed` - Tool execution result
-- `anomaly.detected` - Anomaly flagged
+Operational `error_code` values include `invalid_input`, `judgment_failed`,
+`narrative_failed`, `review_failed`, `queue_full`, and `publish_failed`. If the
+broker itself is unavailable, the agent logs `operational_signal.publish_failed`
+because it cannot deliver that failure signal either.
 
 ## Troubleshooting
 
