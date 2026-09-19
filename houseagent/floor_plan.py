@@ -2,7 +2,7 @@
 # ABOUTME: Supports adjacency queries, camera FOV overlaps, and sensor locations
 
 import json
-from typing import List, Dict
+from typing import List, Dict, Optional
 from pathlib import Path
 
 
@@ -29,6 +29,13 @@ class FloorPlanModel:
     def get_adjacent_zones(self, zone_id: str) -> List[str]:
         """Get zones adjacent to given zone"""
         return self.adjacency.get(zone_id, [])
+
+    def camera_for_zone(self, zone_id: str) -> Optional[str]:
+        """Return the first camera id configured in a zone, or None."""
+        for camera in self.cameras:
+            if camera.get("zone") == zone_id:
+                return camera.get("id")
+        return None
 
     @classmethod
     def load(cls, config_path: str = "config/floor_plan.json") -> "FloorPlanModel":

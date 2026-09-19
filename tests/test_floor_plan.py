@@ -64,3 +64,13 @@ def test_floor_plan_adjacency_queries():
         assert len(adjacent) == 2
     finally:
         Path(config_path).unlink()
+
+
+def test_camera_for_zone_returns_first_camera_id_in_zone():
+    plan = FloorPlanModel.load("config/floor_plan.json")
+    assert plan.camera_for_zone("entryway") == "front_entrance"
+
+
+def test_camera_for_zone_returns_none_when_zone_has_no_camera():
+    plan = FloorPlanModel.load("config/floor_plan.json")
+    assert plan.camera_for_zone("no_such_zone") is None
