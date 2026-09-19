@@ -227,3 +227,24 @@ def test_office_signal_rejects_raw_exception_objects():
             evidence_ids=[],
             error_code=RuntimeError("secret transport detail"),
         )
+
+
+def test_judgment_defaults_inspect_to_false_and_accepts_true():
+    default = Judgment(
+        category="activity",
+        significance="notable",
+        narrate=True,
+        confidence=0.9,
+        model="jev-test",
+    )
+    assert default.inspect is False
+
+    explicit = Judgment(
+        category="activity",
+        significance="notable",
+        narrate=True,
+        inspect=True,
+        confidence=0.9,
+        model="jev-test",
+    )
+    assert explicit.inspect is True

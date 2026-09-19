@@ -89,6 +89,7 @@ class Judgment(SignalModel):
     category: Literal["activity", "environment", "equipment", "unknown"]
     significance: Literal["routine", "notable", "urgent"]
     narrate: bool
+    inspect: bool = False
     confidence: float = Field(ge=0.0, le=1.0)
     model: str = Field(min_length=1)
 
