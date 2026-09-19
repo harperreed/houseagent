@@ -203,3 +203,48 @@ def test_shutdown_keeps_network_alive_until_queued_publish_is_acknowledged(monke
 
     assert not shutdown.is_alive()
     assert client.calls[-2:] == [("loop_stop",), ("disconnect",)]
+
+
+def test_on_connect_subscribes_to_bundle_and_camera_office_topics(monkeypatch):
+    agent = import_agent()
+    monkeypatch.setenv("MESSAGE_BUNDLE_TOPIC", "office/batches")
+    client = Client()
+    runtime = agent.AgentRuntime(
+        client,
+        listener=Listener(),
+        camera_handler=CameraHandler(),
+        max_queue_size=4,
+    )
+
+    runtime.on_connect(client, None, None, 0, None)
+
+    subscribed = [call[1] for call in client.calls if call[0] == "subscribe"]
+    assert "office/batches" in subscribed
+    assert "office/+/+/+/camera/+" in subscribed
+
+
+def test_camera_office_event_routes_to_listener(monkeypatch):
+    agent = import_agent()
+    monkeypatch.setenv("MESSAGE_BUNDLE_TOPIC", "office/batches")
+    client = Client()
+    listener = Listener()
+    runtime = agent.AgentRuntime(
+        client,
+        listener=listener,
+        camera_handler=CameraHandler(),
+        max_queue_size=4,
+    )
+    try:
+        runtime.on_message(
+            client,
+            None,
+            SimpleNamespace(
+                topic="office/default/1/entryway/camera/front_entrance",
+                payload=b'{"entity_id":"camera.front_entrance"}',
+            ),
+        )
+        assert listener.done.wait(2)
+    finally:
+        runtime.shutdown()
+
+    assert listener.payloads == [b'{"entity_id":"camera.front_entrance"}']

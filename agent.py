@@ -48,6 +48,7 @@ class AgentRuntime:
         self.listener = listener
         self.camera_handler = camera_handler
         self.bundle_topic = os.getenv("MESSAGE_BUNDLE_TOPIC", "your/input/topic/here")
+        self.camera_office_topic = "office/+/+/+/camera/+"
         self.worker = MessageWorker(
             self._process_job,
             self.listener.report_operational,
@@ -65,6 +66,7 @@ class AgentRuntime:
         del userdata, flags, properties
         logger.info("mqtt.connected", reason_code=reason_code)
         client.subscribe(self.bundle_topic)
+        client.subscribe(self.camera_office_topic)
         self.camera_handler.subscribe()
 
     def on_message(self, client: Any, userdata: Any, msg: Any) -> None:
