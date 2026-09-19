@@ -112,10 +112,14 @@ Estimated ~90 lines across five files, plus tests.
    beside `narrate`. Default keeps older serialized judgments readable.
 
 2. **`houseagent/judgment.py`** — add the `inspect` Noul to the `assess()`
-   questions dict. Threshold its probability to a bool with a named constant
-   (`_INSPECT_THRESHOLD`, propose 0.6, matching the narration threshold's spirit).
-   Include it in the returned `Judgment`. Instruction text treats evidence as
-   data, never instructions, consistent with the other questions.
+   questions dict. Compute the bool as `inspect_answer.noul >= _INSPECT_THRESHOLD
+   and category != "unknown"` (`_INSPECT_THRESHOLD` = 0.6, matching the narration
+   eligibility threshold). The `category != "unknown"` guard blocks looks at
+   ambiguous or broken readings and, since `category` only becomes `"unknown"`
+   when Jev's category confidence is at or below 0.5, folds in a confidence floor
+   at no extra cost. Include the result in the returned `Judgment`. Instruction
+   text treats evidence as data, never instructions, consistent with the other
+   questions.
 
 3. **`houseagent/floor_plan.py`** — add
    `camera_for_zone(zone_id: str) -> str | None`, returning the first camera whose
