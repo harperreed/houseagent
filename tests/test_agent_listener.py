@@ -180,7 +180,7 @@ def test_camera_sourced_window_never_requests_a_camera():
     assert "houseevents/camera/request" not in published_topics(client)
 
 
-def test_camera_request_respects_per_zone_cooldown():
+def test_repeated_inspect_events_each_trigger_a_camera_request():
     client = Client()
     moment = {"now": NOW}
     service = AgentListener(
@@ -188,7 +188,6 @@ def test_camera_request_respects_per_zone_cooldown():
         judge=InspectingJudge(),
         house_bot=SimpleNamespace(),
         clock=lambda: moment["now"],
-        camera_inspect_cooldown_seconds=300,
     )
 
     service.on_message(
@@ -198,15 +197,11 @@ def test_camera_request_respects_per_zone_cooldown():
     service.on_message(
         client, None, door_event("entryway", sensor_id="door-2", ts=moment["now"])
     )
-    first = [t for t in published_topics(client) if t == "houseevents/camera/request"]
-    assert len(first) == 1
 
-    moment["now"] = NOW + timedelta(seconds=600)
-    service.on_message(
-        client, None, door_event("entryway", sensor_id="door-3", ts=moment["now"])
-    )
-    second = [t for t in published_topics(client) if t == "houseevents/camera/request"]
-    assert len(second) == 2
+    requests = [
+        t for t in published_topics(client) if t == "houseevents/camera/request"
+    ]
+    assert len(requests) == 2
 
 
 def test_full_loop_triggers_then_absorbs_camera_evidence():

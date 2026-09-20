@@ -44,7 +44,6 @@ class AgentListener:
         clock: Callable[[], datetime] | None = None,
         narrative_cooldown_seconds: int | None = None,
         floor_plan: FloorPlanModel | None = None,
-        camera_inspect_cooldown_seconds: int | None = None,
         publish_ack_timeout: float = 5.0,
     ) -> None:
         grouping_seconds = self._positive_env("SITUATION_WINDOW_SECONDS", 60)
@@ -56,13 +55,6 @@ class AgentListener:
         )
         if cooldown_seconds < 1:
             raise ValueError("NARRATIVE_COOLDOWN_SECONDS must be positive")
-        camera_cooldown_seconds = (
-            self._positive_env("CAMERA_INSPECT_COOLDOWN_SECONDS", 300)
-            if camera_inspect_cooldown_seconds is None
-            else camera_inspect_cooldown_seconds
-        )
-        if camera_cooldown_seconds < 1:
-            raise ValueError("CAMERA_INSPECT_COOLDOWN_SECONDS must be positive")
         if publish_ack_timeout <= 0:
             raise ValueError("publish_ack_timeout must be positive")
 
@@ -87,8 +79,6 @@ class AgentListener:
             os.getenv("FLOOR_PLAN_PATH", "config/floor_plan.json")
         )
         self.camera_request_topic = CameraRequestHandler.CAMERA_REQUEST_TOPIC
-        self.camera_inspect_cooldown = timedelta(seconds=camera_cooldown_seconds)
-        self.last_inspect_at: dict[tuple[str, int, str], datetime] = {}
         self.recent_signals: deque[OfficeSignal] = deque(maxlen=20)
         self.recent_narratives: deque[str] = deque(maxlen=20)
         self.last_narrative_at: datetime | None = None
@@ -224,19 +214,12 @@ class AgentListener:
         camera_id = self.floor_plan.camera_for_zone(window.zone_id)
         if camera_id is None:
             return
-        key = (window.site_id, window.floor, window.zone_id)
-        now = self._aware_now()
-        last = self.last_inspect_at.get(key)
-        if last is not None and now - last < self.camera_inspect_cooldown:
-            return
         try:
             self._publish(
                 self.camera_request_topic, json.dumps({"camera_id": camera_id})
             )
         except PublishError:
             self._safe_operational("publish_failed", window=window)
-            return
-        self.last_inspect_at[key] = now
 
     def _publish_signal(self, signal: OfficeSignal) -> None:
         self._publish(self.signal_topic, signal.model_dump_json())
