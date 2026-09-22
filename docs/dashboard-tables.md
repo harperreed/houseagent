@@ -30,3 +30,20 @@ manual single/all controls sent exactly one/seven requests to the isolated broke
 History remains bounded and in memory: the server retains the last 100 events
 across all topics, and each open table retains up to 100 rows. Restart clears
 server history; reload can only restore events still in that shared buffer.
+
+Independent review caught a dropped confidence label in the existing situation
+view; it was restored. `node --test tests/test_dashboard_situation.js` covers that
+behavior and passed after failing before the fix. Commit hooks passed, including
+formatting and the full Python suite.
+
+## Deployment
+
+Dashboard commit `bea2dd7` deployed September 22, 2026 at 19:57:49 UTC to
+`192.168.23.123:18675`. Only the dashboard restarted; house-agent and collector
+start times stayed unchanged. HTTP returned 200, MQTT connected, and a browser
+through an SSH tunnel showed both tables and incoming natural sensor traffic.
+The automation browser could not reach the LAN address directly, although curl
+could. No production captures or notifications were triggered. No natural camera
+response was observed during this brief dashboard verification.
+
+Rollback image: `houseagent-dashboard:before-dashboard-tables-20260922`.
