@@ -289,6 +289,84 @@ def test_rejected_draft_is_silent_and_does_not_start_cooldown():
     ] == ["accepted"]
 
 
+def test_review_disabled_publishes_draft_and_still_applies_cooldown(monkeypatch):
+    monkeypatch.setenv("NARRATIVE_REVIEW_ENABLED", "false")
+    clock = Clock()
+    judge = Judge(review=False)
+    writer = Writer(("first", "after cooldown"))
+    pipeline = listener(clock=clock, judge=judge, writer=writer)
+
+    send(pipeline, event())
+    clock.now += timedelta(seconds=30)
+    send(pipeline, event(ts=clock.now, sensor_id="motion-1", value="active"))
+
+    assert len(judge.assess_calls) == 2
+    assert judge.review_calls == []
+    assert len(writer.calls) == 1
+    assert [item["kind"] for item in signals(pipeline.client)] == [
+        "observation",
+        "activity",
+        "narrative",
+        "observation",
+        "activity",
+    ]
+    assert pipeline.last_narrative_at == NOW
+    assert [
+        payload
+        for topic, payload in pipeline.client.published
+        if topic == pipeline.notification_topic
+    ] == ["first"]
+
+
+def test_review_disabled_still_obeys_jev_narrate_decision(monkeypatch):
+    monkeypatch.setenv("NARRATIVE_REVIEW_ENABLED", "false")
+
+    class QuietJudge(Judge):
+        def assess(self, window, recent_signals):
+            judgment = super().assess(window, recent_signals)
+            return judgment.model_copy(update={"narrate": False})
+
+    judge = QuietJudge()
+    writer = Writer()
+    pipeline = listener(judge=judge, writer=writer)
+
+    send(pipeline, event())
+
+    assert len(judge.assess_calls) == 1
+    assert judge.review_calls == []
+    assert writer.calls == []
+    assert [item["kind"] for item in signals(pipeline.client)] == [
+        "observation",
+        "activity",
+    ]
+
+
+def test_review_enabled_rejects_draft_by_default(monkeypatch):
+    monkeypatch.delenv("NARRATIVE_REVIEW_ENABLED", raising=False)
+    judge = Judge(review=False)
+    pipeline = listener(judge=judge)
+
+    send(pipeline, event())
+
+    assert len(judge.review_calls) == 1
+    assert [item["kind"] for item in signals(pipeline.client)] == [
+        "observation",
+        "activity",
+    ]
+    assert pipeline.last_narrative_at is None
+
+
+def test_review_setting_rejects_invalid_value(monkeypatch):
+    monkeypatch.setenv("NARRATIVE_REVIEW_ENABLED", "sometimes")
+
+    try:
+        listener()
+    except ValueError as error:
+        assert "NARRATIVE_REVIEW_ENABLED" in str(error)
+    else:
+        raise AssertionError("invalid narrative review setting was accepted")
+
+
 def test_review_outage_fails_closed_and_next_batch_recovers():
     class RecoveringJudge(Judge):
         def review(self, window, text, recent_narratives):

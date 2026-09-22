@@ -17,10 +17,12 @@ NARRATIVE_MODEL=gpt-5.6-terra
 VISION_MODEL=gpt-5.6-luna
 SIGNAL_TOPIC=houseevents/office/signals
 NOTIFICATION_TOPIC=houseevents/ai/publish
+NARRATIVE_REVIEW_ENABLED=true
 ```
 
-Jev is the only model making significance and publication judgments. The
-narrative model writes from evidence; the vision model describes visible facts.
+Jev decides significance and whether to narrate. With final review enabled, Jev
+also approves each draft. The narrative model writes from evidence; the vision
+model describes visible facts.
 `CLASSIFIER_MODEL`, `SYNTHESIS_MODEL`, and the OpenAI speak/silence filter are
 retired from the office pipeline. Use `NARRATIVE_MODEL` and `VISION_MODEL` for
 explicit overrides instead of the former severity-based model selection.
@@ -46,7 +48,7 @@ deployment behavior; `jev-latest` is a moving alias.
 | `observations` | Evidence values and prior known values, carried by observation signals |
 | `judgment` | Jev category, significance, narration decision, confidence, and model |
 | `parent_signal_id` | The activity signal a narrative describes |
-| `text` | Approved narrative text, when present |
+| `text` | Published narrative text, when present |
 | `error_code` | Operational failure category, without raw provider errors |
 
 Consumers should branch on `kind`, not parse prose. Activity is an inferred
@@ -54,7 +56,7 @@ interpretation; observation is the measured evidence. Unknown initial state is
 not an arrival. Images are omitted from the evidence sent for judgment. The
 existing camera handler and camera topics continue to carry image snapshots.
 
-The existing `NOTIFICATION_TOPIC` continues carrying approved plain text for
+The existing `NOTIFICATION_TOPIC` continues carrying published plain text for
 speech and other existing consumers. The dashboard subscribes to both topics.
 
 ## Timing and failure behavior
@@ -64,6 +66,10 @@ speech and other existing consumers. The dashboard subscribes to both topics.
   readings do not replace newer state. Unknown zones do not corroborate across
   different sensors.
 - `NARRATIVE_COOLDOWN_SECONDS=1200`: minimum spacing between optional narratives.
+- `NARRATIVE_REVIEW_ENABLED=true`: Jev reviews each draft before publication.
+  Set to `false` to skip only that final review. Jev still assesses the event
+  and decides whether to narrate; draft generation, delivery acknowledgment,
+  and cooldown still apply. Only `true` and `false` are accepted.
 - Recent judgment and narrative context is bounded. State and cooldown are
   process-local; a restart loses them. This release is not a durable event store.
 

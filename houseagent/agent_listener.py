@@ -69,6 +69,12 @@ class AgentListener:
         )
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.narrative_cooldown = timedelta(seconds=cooldown_seconds)
+        self.narrative_review_enabled = self._boolean_env(
+            "NARRATIVE_REVIEW_ENABLED", True
+        )
+        self.logger.info(
+            "narrative_review.configured", enabled=self.narrative_review_enabled
+        )
         self.publish_ack_timeout = publish_ack_timeout
         self.signal_topic = os.getenv("SIGNAL_TOPIC", "houseevents/office/signals")
         self.notification_topic = os.getenv(
@@ -178,13 +184,16 @@ class AgentListener:
         if not draft:
             return
 
-        try:
-            accepted = self.judge.review(window, draft, list(self.recent_narratives))
-        except Exception:
-            self._safe_operational("review_failed", window=window)
-            return
-        if not accepted:
-            return
+        if self.narrative_review_enabled:
+            try:
+                accepted = self.judge.review(
+                    window, draft, list(self.recent_narratives)
+                )
+            except Exception:
+                self._safe_operational("review_failed", window=window)
+                return
+            if not accepted:
+                return
 
         narrative = OfficeSignal(
             id=self._signal_id(),
@@ -343,6 +352,13 @@ class AgentListener:
         if value < 1:
             raise ValueError(f"{name} must be positive")
         return value
+
+    @staticmethod
+    def _boolean_env(name: str, default: bool) -> bool:
+        raw = os.getenv(name, str(default).lower())
+        if raw not in {"true", "false"}:
+            raise ValueError(f"{name} must be true or false")
+        return raw == "true"
 
     @staticmethod
     def _signal_id() -> str:

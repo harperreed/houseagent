@@ -42,3 +42,11 @@ subjective value use 0.6; grounding stays 0.8 and repetition stays at most 0.2.
 Use `scripts/replay-logs` for bounded historical replay with real APIs and a
 disposable loopback broker. Known `media_change` payloads remain unsupported and
 produce invalid-input signals. Small replay samples do not guarantee future cadence.
+
+The September 20 occupancy-off finding explains only that interval. September 22
+occupied-period traffic produced Jev narrate/inspect approvals without text output.
+Final review rejection and empty drafts leave no diagnostic record; do not infer
+their cause from the activity flag. Home Assistant's last recorded delivery trace
+completed September 21 at 23:55 UTC. See `docs/notification-delivery-investigation.md`.
+The camera path has separate confirmed failures: vision HTTP 500s and broker
+disconnects for oversized base64-image packets; its publication log is not an ACK.
