@@ -48,11 +48,11 @@ occupied-period traffic produced Jev narrate/inspect approvals without text outp
 Final review rejection and empty drafts leave no diagnostic record; do not infer
 their cause from the activity flag. Home Assistant's last recorded delivery trace
 completed September 21 at 23:55 UTC. See `docs/notification-delivery-investigation.md`.
-The camera path has separate confirmed failures: vision HTTP 500s and broker
-disconnects for oversized base64-image packets; its publication log is not an ACK.
+Before the HA migration, camera failures included vision HTTP 500s and broker
+disconnects for oversized base64-image packets; the old publication log was not an ACK.
 
-Doctor Biz requested final review disabled temporarily. Production runs commit
-`386b4af` with `NARRATIVE_REVIEW_ENABLED=false` and a 60-second cooldown. Natural
+Doctor Biz requested final review disabled temporarily. Commit `386b4af` deployed
+`NARRATIVE_REVIEW_ENABLED=false` with a 60-second cooldown. Natural
 door activity reached MQTT and completed Home Assistant speech/Slack actions at
 2026-09-22 19:22:32 UTC. Set the switch true and restart to restore final review.
 
@@ -62,3 +62,4 @@ The configured proxy failed Responses even for text and failed full-size image
 requests; the resized Chat request worked. Isolated real HA/vision/MQTT/Jev
 validation delivered a 563-byte analysis-only event. Capture time is HA response
 receipt time. Jev still independently decides whether camera evidence is useful.
+Production runs camera migration commit `f777f9f`, retaining final review disabled.

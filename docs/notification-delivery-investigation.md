@@ -33,6 +33,9 @@ configuration and agent-only deployment. Observe natural events after deployment
 do not inject office events, notifications, or camera requests. Camera transport
 and vision API failures remain separate unresolved defects.
 
+Follow-up: the [Home Assistant camera migration](ha-camera-analysis.md) replaces
+that failed image transport and uses a verified vision request format.
+
 ## Deployment and verification
 
 - Regression RED: two expected failures (disabled review still ran; invalid
