@@ -21,6 +21,8 @@ logger = structlog.get_logger(__name__)
 # Thread-safe message buffer
 message_buffer = deque(maxlen=100)
 buffer_lock = Lock()
+event_sequence = 0
+event_epoch = uuid.uuid4().hex
 
 
 def on_connect(client, userdata, flags, reason_code, properties):
@@ -38,14 +40,12 @@ def on_connect(client, userdata, flags, reason_code, properties):
     # Subscribe to batched messages
     client.subscribe(os.getenv("MESSAGE_BUNDLE_TOPIC", "houseevents/ai/bundle/publish"))
 
-    # Subscribe to camera events
-    client.subscribe("office/+/+/+/camera/+")
-
     logger.info("Dashboard subscribed to all topics including cameras")
 
 
 def on_message(client, userdata, msg):
     """Handle incoming MQTT messages"""
+    global event_sequence
     try:
         payload = json.loads(msg.payload.decode())
     except json.JSONDecodeError:
@@ -59,6 +59,8 @@ def on_message(client, userdata, msg):
     }
 
     with buffer_lock:
+        event_sequence += 1
+        event["id"] = f"{event_epoch}:{event_sequence}"
         message_buffer.append(event)
         logger.debug("Message buffered", topic=msg.topic, type=event["type"])
 
@@ -67,7 +69,7 @@ def classify_message_type(topic, payload):
     """Classify message type for display"""
     if topic == os.getenv("SIGNAL_TOPIC", "houseevents/office/signals"):
         return "office_signal"
-    elif "ai/publish" in topic and "bundle" not in topic:
+    elif topic == os.getenv("NOTIFICATION_TOPIC", "houseevents/ai/publish"):
         return "ai_response"
     elif "bundle" in topic:
         return "situation"
@@ -94,8 +96,8 @@ if mqtt_username and mqtt_password:
     mqtt_client.username_pw_set(mqtt_username, mqtt_password)
 
 # Connect to broker (skip in test mode to avoid connection errors during test collection)
+broker = os.getenv("MQTT_BROKER_ADDRESS", "localhost")
 if not os.getenv("TESTING"):
-    broker = os.getenv("MQTT_BROKER_ADDRESS", "localhost")
     port = int(os.getenv("MQTT_PORT", 1883))
     mqtt_client.connect(broker, port, 60)
     mqtt_client.loop_start()
@@ -137,22 +139,41 @@ def get_messages():
 @app.route("/stream")
 def stream():
     """Server-Sent Events stream"""
+    last_epoch, separator, last_sequence = request.headers.get(
+        "Last-Event-ID", ""
+    ).partition(":")
+    try:
+        last_id = int(last_sequence) if separator and last_epoch == event_epoch else 0
+    except ValueError:
+        last_id = 0
+    if last_id < 0:
+        last_id = 0
 
     def event_stream():
-        last_index = 0
+        cursor = last_id
+        yield ": connected\n\n"
         while True:
             with buffer_lock:
-                current_messages = list(message_buffer)
+                # A cursor ahead of this process belongs to an older server run.
+                if cursor > event_sequence:
+                    cursor = 0
+                new_messages = [
+                    msg
+                    for msg in message_buffer
+                    if int(msg["id"].rsplit(":", 1)[1]) > cursor
+                ]
 
-            # Send new messages
-            new_messages = current_messages[last_index:]
             for msg in new_messages:
-                yield f"data: {json.dumps(msg)}\n\n"
+                yield f"id: {msg['id']}\ndata: {json.dumps(msg)}\n\n"
+                cursor = int(msg["id"].rsplit(":", 1)[1])
 
-            last_index = len(current_messages)
             time.sleep(0.5)  # Check for new messages every 500ms
 
-    return Response(event_stream(), mimetype="text/event-stream")
+    return Response(
+        event_stream(),
+        mimetype="text/event-stream",
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 @app.route("/api/camera/capture", methods=["POST"])

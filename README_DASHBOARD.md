@@ -2,17 +2,18 @@
 
 Real-time monitoring interface for HouseAgent with live MQTT message streaming.
 
-Camera events now carry analysis and metadata only. New snapshots are not sent
-over MQTT or shown as dashboard photos; see [camera analysis](docs/ha-camera-analysis.md).
-The camera UI descriptions below refer to the earlier image-bearing events.
+Camera events carry analysis and metadata only. Photos are not sent over MQTT;
+see [camera analysis](docs/ha-camera-analysis.md).
 
 ## Features
 
 - **Real-time Updates**: Server-Sent Events (SSE) for instant message streaming
+- **Judgments table**: Jev category, significance, confidence, narrate/inspect decisions, and model
+- **Camera analysis table**: Capture time, camera, location, and full vision response
 - **GlaDOS Responses**: See AI-generated responses as they happen
 - **Situation Detection**: Monitor clustered events and correlated sensor data
 - **Sensor Events**: Live feed of all sensor activity
-- **System Log**: Complete event history
+- **System Log**: Recent event history retained in memory
 
 ## Running the Dashboard
 
@@ -22,7 +23,7 @@ The camera UI descriptions below refer to the earlier image-bearing events.
 uv run web_dashboard.py
 ```
 
-Access at: http://localhost:5001
+Access at: http://localhost:18675
 
 ### Docker Compose
 
@@ -30,9 +31,19 @@ Access at: http://localhost:5001
 docker-compose up dashboard
 ```
 
-Access at: http://localhost:5001
+Access at: http://localhost:18675
 
 ## Dashboard Panels
+
+**Judgments**
+- Newest activity judgments first, with location and decision flags
+- Narrate means eligible for drafting, not proof that a notification was delivered
+
+**Camera Analysis**
+- Newest responses first, including camera, capture time, location, and analysis
+- Works with metadata-only events; no image is required
+- Manual per-camera capture and capture-all controls remain available
+- Opening or reconnecting the page never triggers a capture
 
 **GlaDOS Responses** (Magenta)
 - AI-generated witty responses
@@ -49,18 +60,14 @@ Access at: http://localhost:5001
 - Office hierarchical sensor data
 
 **All Events** (Green)
-- Complete system log
+- Recent system log
 - Raw MQTT message payloads
 - Debugging and monitoring
 
-**Camera Snapshots** (Purple)
-- Camera feeds from all 7 office cameras
-- Manual refresh only (use "Refresh All" button)
-- GPT-5 vision analysis for each snapshot
-- Per-camera "Capture Now" button
-- Global "Refresh All" button
-- Stale indicator if snapshot > 2 minutes old
-- **Note:** Auto-refresh disabled to avoid excessive API costs
+The server retains its latest 100 events in memory, shared by all event types.
+Tables show the relevant retained events on connection and update live. Restarting
+the dashboard clears this history; reconnecting resumes retained updates without
+the old 100-event stream cutoff. This is a monitor, not a permanent event archive.
 
 ## Configuration
 

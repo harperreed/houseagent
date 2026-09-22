@@ -9,6 +9,7 @@ body {
     background: #0a0a0a;
     color: #00ff00;
     line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
 }
 
 .container {
@@ -39,6 +40,7 @@ h2 {
     color: #00ff00;
     text-transform: uppercase;
     letter-spacing: 2px;
+    text-wrap: balance;
 }
 
 .status {
@@ -90,6 +92,90 @@ h2 {
     overflow: hidden;
     display: flex;
     flex-direction: column;
+}
+
+.table-panel {
+    grid-column: 1 / -1;
+    min-height: 0;
+    max-height: none;
+}
+
+.judgment-panel {
+    border-color: #00ffff;
+}
+
+.camera-analysis-panel {
+    border-color: #9370db;
+}
+
+.table-note {
+    color: #bbb;
+    font-size: 13px;
+    margin-bottom: 12px;
+}
+
+.table-scroll {
+    max-height: 430px;
+    overflow: auto;
+}
+
+.table-panel table {
+    width: 100%;
+    min-width: 900px;
+    border-collapse: collapse;
+    color: #ddd;
+    font-size: 13px;
+}
+
+.table-panel caption {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.table-panel th,
+.table-panel td {
+    padding: 10px 12px;
+    border-bottom: 1px solid #333;
+    text-align: left;
+    vertical-align: top;
+}
+
+.table-panel th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: #1a1a1a;
+    color: #8aff8a;
+    font-size: 11px;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+}
+
+.table-panel tbody tr:nth-child(even) {
+    background: #181818;
+}
+
+.table-panel .time-cell,
+.table-panel .number-cell {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.table-panel .analysis-cell {
+    min-width: 340px;
+    max-width: 850px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+}
+
+.table-panel .empty-row td {
+    color: #aaa;
+    padding: 22px 12px;
 }
 
 .ai-panel {
@@ -207,6 +293,8 @@ h2 {
 .camera-panel {
     border-color: #9370db;
     grid-column: 1 / -1;
+    min-height: 0;
+    max-height: none;
 }
 
 .panel-header {
@@ -243,6 +331,10 @@ h2 {
     border: 2px solid #9370db;
     border-radius: 4px;
     padding: 0.5rem;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
 }
 
 .camera-header {
@@ -256,6 +348,15 @@ h2 {
 .camera-name {
     color: #9370db;
     font-weight: bold;
+}
+
+.camera-card .capture-btn {
+    margin-left: auto;
+    flex-shrink: 0;
+}
+
+.camera-empty {
+    color: #aaa;
 }
 
 .camera-zone {
@@ -307,6 +408,11 @@ h2 {
     background: #ba8fe0;
 }
 
+.action-btn,
+.capture-btn {
+    min-height: 40px;
+}
+
 .capture-btn:disabled {
     background: #555;
     cursor: not-allowed;
@@ -320,4 +426,13 @@ h2 {
     .log-panel {
         grid-column: 1;
     }
+}
+
+@media (max-width: 700px) {
+    .container { padding: 10px; }
+    header { align-items: flex-start; flex-direction: column; gap: 12px; }
+    .status { flex-wrap: wrap; }
+    .panel { padding: 12px; }
+    .panel-header { gap: 10px; }
+    .camera-grid { grid-template-columns: 1fr; }
 }

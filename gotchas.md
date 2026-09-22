@@ -63,3 +63,10 @@ requests; the resized Chat request worked. Isolated real HA/vision/MQTT/Jev
 validation delivered a 563-byte analysis-only event. Capture time is HA response
 receipt time. Jev still independently decides whether camera evidence is useful.
 Production runs camera migration commit `f777f9f`, retaining final review disabled.
+
+Dashboard SSE must track sequence IDs, not deque length: the shared event buffer
+stays at 100 once full. Qualify IDs with a process UUID to handle restart/reconnect.
+The broad office subscription already covers cameras; adding the camera wildcard
+delivers duplicate events with this broker. Camera rows consume analysis metadata,
+not images. Dashboard history is in memory, with 100 shared events for replay;
+each open table retains up to 100 rows. Never request captures on page load.
