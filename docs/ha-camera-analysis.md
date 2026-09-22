@@ -57,3 +57,16 @@ the development machine failed. No office MQTT request or notification was injec
 Independent review found no blocking issues. Capture time records receipt from
 Home Assistant, not a hardware frame timestamp; upstream cached images cannot
 be detected by this implementation.
+
+## Deployment
+
+Canonical validation passed: 260 tests, Ruff, and mypy. Commit hooks passed.
+Commit `f777f9f` deployed to `/home/harper/docker/houseagent` on branch
+`fix/ha-camera-analysis`. Only HouseAgent was rebuilt and recreated, at
+19:39:32 UTC on September 22. Startup confirmed MQTT connection and final
+narrative review disabled. All seven camera entries use HA entities.
+
+Previous image: `houseagent-house-agent:before-ha-camera-20260922`.
+Previous environment: `.env.before-ha-camera-20260922` beside the live `.env`.
+Rollback also needs the old floor-plan configuration from commit `386b4af`,
+because the old image expects RTSP entries instead of HA entity mappings.
