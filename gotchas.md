@@ -70,3 +70,13 @@ The broad office subscription already covers cameras; adding the camera wildcard
 delivers duplicate events with this broker. Camera rows consume analysis metadata,
 not images. Dashboard history is in memory, with 100 shared events for replay;
 each open table retains up to 100 rows. Never request captures on page load.
+
+Transcript bundles use a separate collector normalizer, then existing SensorMessage
+and Jev paths. Bundle time identifies a retrospective snapshot; utterance times
+identify speech. Do not infer speaker identity from microphone name or treat a
+spoken claim as a verified event. Both Jev assessment and final review receive
+that context. See docs/transcript-ingestion.md for limits, mappings, and real checks.
+
+Doctor Biz restored final narrative review on September 22 at 20:22 UTC because
+notifications became noisy. Production NARRATIVE_REVIEW_ENABLED is true again;
+retain it when deploying transcript ingestion. The cooldown remains 60 seconds.

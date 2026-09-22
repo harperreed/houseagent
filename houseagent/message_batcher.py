@@ -11,6 +11,7 @@ from houseagent.schemas import SensorMessage, LegacyMessage
 from pydantic import ValidationError
 from houseagent.noise_filter import NoiseFilter
 from houseagent.anomaly_detector import AnomalyDetector
+from houseagent.transcripts import TranscriptNormalizer
 
 
 class MessageBatcher:
@@ -34,6 +35,8 @@ class MessageBatcher:
             self.logger.warning("Failed to parse ZONE_MAP, using empty mapping")
             self.zone_map = {}
 
+        self.transcripts = TranscriptNormalizer(self.zone_map)
+
         # Add filtering components
         self.noise_filter = NoiseFilter()
         self.anomaly_detector = AnomalyDetector()
@@ -42,6 +45,13 @@ class MessageBatcher:
         received_at = datetime.now(timezone.utc)
         try:
             message = json.loads(msg.payload)
+            if (
+                isinstance(message, dict)
+                and message.get("type") == "raw_transcript_bundle"
+            ):
+                for sensor_msg in self.transcripts.normalize(message, received_at):
+                    self._enqueue(sensor_msg.model_dump(), sensor_msg)
+                return
             self.logger.debug(f"Received message: {message}")
         except json.JSONDecodeError:
             self.logger.error(f"Error decoding JSON: {msg.payload}")
@@ -85,6 +95,9 @@ class MessageBatcher:
                 message["validation_failed"] = True
                 sensor_msg = None
 
+        self._enqueue(message, sensor_msg)
+
+    def _enqueue(self, message, sensor_msg):
         # Apply filtering if we have valid sensor message
         if sensor_msg:
             if self.noise_filter.should_suppress(sensor_msg):
@@ -125,19 +138,19 @@ class MessageBatcher:
                 break
 
         if batch:
-            self.logger.debug(f"Batch: {batch}")
+            self.logger.debug("Batch ready", messages=len(batch))
             output = {"messages": batch}
             json_output = json.dumps(output)
 
             self.last_batch_messages = json_output
 
-            self.logger.debug(f"Response: {json_output}")
+            self.logger.debug("Batch serialized", bytes=len(json_output))
 
             topic = os.getenv("MESSAGE_BUNDLE_TOPIC", "your/input/topic/here")
             self.client.publish(topic, json_output)
 
             # Log the sent batched messages at INFO level
-            self.logger.info(f"Sent batched messages: {json_output}")
+            self.logger.info("Sent batched messages", messages=len(batch))
 
         self.logger.debug("Resetting batch timer")
         self.batch_start_time = None

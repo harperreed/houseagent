@@ -33,3 +33,19 @@ def test_generate_response_uses_evidence_and_fixed_narrative_model(monkeypatch):
 
 def test_strip_emojis_preserves_plain_text():
     assert HouseBot.strip_emojis("Hello 👋 World") == "Hello  World"
+
+
+def test_transcript_draft_preserves_speech_as_unverified_evidence():
+    client = Client(content="The projector came up in conversation.")
+    bot = HouseBot(client=client)
+    bot.generate_response(
+        {
+            "sensor_type": "transcript",
+            "utterances": [{"text": "The projector is flickering."}],
+        },
+        [],
+    )
+    prompt = client.requests[0]["messages"][0]["content"]
+    assert "not speaker identities" in prompt
+    assert "not independently verified" in prompt
+    assert "utterance timestamps" in prompt

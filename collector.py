@@ -28,7 +28,7 @@ def on_connect(client, userdata, flags, reason_code, properties):
 
 def on_message(client, userdata, msg):
     logger.info("Received message")
-    logger.debug(f"Message: {msg.payload}")
+    logger.debug("Message received", topic=msg.topic, payload_bytes=len(msg.payload))
     message_batcher.on_message(client, userdata, msg)
 
 

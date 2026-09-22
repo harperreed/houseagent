@@ -401,3 +401,49 @@ def test_inspect_survives_uncertain_significance_unlike_narration(evidence_windo
     assert result.category == "activity"
     assert result.narrate is False
     assert result.inspect is True
+
+
+@pytest.mark.parametrize("method", ["assess", "review"])
+def test_transcript_context_reaches_jev_without_claiming_speaker_identity(
+    evidence_window,
+    method,
+):
+    observation = evidence_window.observations[0].model_copy(
+        update={
+            "sensor_type": "transcript",
+            "sensor_id": "microphone.harper-desk",
+            "value": {
+                "utterances": [
+                    {
+                        "text": "The projector is flickering.",
+                        "timestamp": "2026-09-19T16:59:00Z",
+                    }
+                ]
+            },
+        }
+    )
+    window = evidence_window.model_copy(update={"observations": [observation]})
+    answers = (
+        assessment_answers()
+        if method == "assess"
+        else {
+            "grounding": {"type": "noul", "noul": 0.9},
+            "repetition": {"type": "noul", "noul": 0.1},
+            "worth_saying": {"type": "noul", "noul": 0.8},
+        }
+    )
+    with jev_server((200, response(answers), 0)) as (base_url, handler):
+        judge = JevJudge(api_key="fixture-key", base_url=base_url)
+        if method == "assess":
+            judge.assess(window, [])
+        else:
+            judge.review(window, "The projector came up in conversation.", [])
+    state = handler.requests[0]["state"]
+    assert (
+        state["evidence"]["observations"][0]["value"]["utterances"][0]["text"]
+        == "The projector is flickering."
+    )
+    policy = state["transcript_context"]
+    assert "not speaker identities" in policy
+    assert "not independently verified" in policy
+    assert "utterance timestamps" in policy

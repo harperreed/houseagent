@@ -1,0 +1,6 @@
+#!/bin/sh
+# ABOUTME: Validates transcript collection and Jev judgment through real MQTT.
+# ABOUTME: Runs on a disposable loopback broker with model credentials only.
+set -eu
+cd "$(dirname "$0")/.."
+exec uv run --locked python scripts/check_transcripts.py "$@"
