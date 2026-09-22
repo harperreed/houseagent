@@ -50,3 +50,8 @@ their cause from the activity flag. Home Assistant's last recorded delivery trac
 completed September 21 at 23:55 UTC. See `docs/notification-delivery-investigation.md`.
 The camera path has separate confirmed failures: vision HTTP 500s and broker
 disconnects for oversized base64-image packets; its publication log is not an ACK.
+
+Doctor Biz requested final review disabled temporarily. Production runs commit
+`386b4af` with `NARRATIVE_REVIEW_ENABLED=false` and a 60-second cooldown. Natural
+door activity reached MQTT and completed Home Assistant speech/Slack actions at
+2026-09-22 19:22:32 UTC. Set the switch true and restart to restore final review.

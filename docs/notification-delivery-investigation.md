@@ -32,3 +32,29 @@ isolated real broker/API validation, independent review, then production
 configuration and agent-only deployment. Observe natural events after deployment;
 do not inject office events, notifications, or camera requests. Camera transport
 and vision API failures remain separate unresolved defects.
+
+## Deployment and verification
+
+- Regression RED: two expected failures (disabled review still ran; invalid
+  setting accepted). GREEN: 22 pipeline tests; canonical Ruff, mypy, and all
+  239 tests passed. Independent review found no blocking issues. Commit hooks
+  formatted two files; checks and hooks passed after formatting.
+- Isolated real broker/API check passed with review disabled. Its initial Jev
+  decisions were false, so that run alone did not verify narrative delivery.
+- Deployed commit `386b4af` on branch `fix/optional-narrative-review` to
+  `/home/harper/docker/houseagent`. Rebuilt and recreated only `house-agent`.
+  Startup at 19:21:58 UTC confirmed final review disabled and MQTT connected.
+- Natural door activity produced a narrative at 19:22:32 UTC. A passive
+  subscriber received text on `houseevents/ai/publish`, then downstream
+  `wallfacer` and `stolenmac`. Home Assistant automation trace
+  `351398c87373b3e813fe4b80bc17bf2c` and broadcast script trace
+  `ae60d52a02bfd04e2f825c7ae38ef2ec` finished without errors, including speech
+  and Slack actions. No synthetic office event or camera request was injected.
+- Previous image retained as `houseagent-house-agent:before-review-switch-20260922`;
+  prior environment saved as `.env.before-review-switch-20260922`.
+  To restore final review, set `NARRATIVE_REVIEW_ENABLED=true` and restart the
+  agent. The production cooldown remains 60 seconds.
+
+Disabling final review removes its grounding, repetition, and value checks.
+Initial Jev eligibility and writer instructions still apply. Delivery is now
+observed, but the exact cause of historical silent drafts remains unrecorded.
