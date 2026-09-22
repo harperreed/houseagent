@@ -20,7 +20,8 @@ cp .env.example .env
    - OpenAI API key
    - TypeSafe API key and the settings in [Office signals](office-signals.md)
    - Floor plan path
-   - Camera RTSP URLs (if using camera tools)
+   - `HOME_ASSISTANT_URL` and `HOME_ASSISTANT_TOKEN` for camera snapshots
+   - Camera `ha_entity_id` mappings in the existing floor plan
 
 3. Create floor plan config at `config/floor_plan.json`
 

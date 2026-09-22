@@ -2,8 +2,6 @@
 # ABOUTME: Captures snapshots via CameraTool and publishes office sensor events
 
 import json
-import base64
-from datetime import datetime, timezone
 import structlog
 from houseagent.floor_plan import FloorPlanModel
 from houseagent.tools.camera_tool import CameraTool
@@ -13,6 +11,7 @@ class CameraRequestHandler:
     """Handles camera capture requests from dashboard via MQTT"""
 
     CAMERA_REQUEST_TOPIC = "houseevents/camera/request"
+    PUBLISH_ACK_TIMEOUT = 10
 
     def __init__(self, floor_plan: FloorPlanModel, mqtt_client):
         self.logger = structlog.get_logger(__name__)
@@ -52,18 +51,16 @@ class CameraRequestHandler:
                 )
                 return
 
-            # Load and encode image
-            with open(result["snapshot_path"], "rb") as f:
-                image_data = f.read()
-            image_base64 = (
-                f"data:image/jpeg;base64,{base64.b64encode(image_data).decode()}"
-            )
+            analysis = result.get("analysis")
+            if not isinstance(analysis, str) or not analysis.strip():
+                self.logger.error("Camera analysis unavailable", camera_id=camera_id)
+                return
 
             # Build office sensor event
             zone = camera.get("zone", "unknown")
             floor = self.floor_plan.zones.get(zone, {}).get("floor", 1)
             topic = f"office/default/{floor}/{zone}/camera/{camera_id}"
-            captured_at = datetime.now(timezone.utc).isoformat()
+            captured_at = result["captured_at"]
 
             event = {
                 "entity_id": f"camera.{camera_id}",
@@ -75,15 +72,28 @@ class CameraRequestHandler:
                 "attributes": {
                     "zone": zone,
                     "camera_name": camera.get("name", camera_id),
-                    "image_base64": image_base64,
-                    "vision_analysis": result.get("analysis", ""),
+                    "vision_analysis": analysis,
                     "timestamp": captured_at,
-                    "snapshot_path": result["snapshot_path"],
                 },
             }
 
             # Publish to office sensor topic
-            self.mqtt_client.publish(topic, json.dumps(event))
+            publish = self.mqtt_client.publish(topic, json.dumps(event), qos=1)
+            if publish.rc != 0:
+                self.logger.error(
+                    "Camera event publish failed",
+                    camera_id=camera_id,
+                    reason="MQTT publish was not accepted",
+                )
+                return
+            publish.wait_for_publish(self.PUBLISH_ACK_TIMEOUT)
+            if not publish.is_published():
+                self.logger.error(
+                    "Camera event publish failed",
+                    camera_id=camera_id,
+                    reason="MQTT publish acknowledgment timed out",
+                )
+                return
             self.logger.info(
                 "Camera snapshot published", camera_id=camera_id, topic=topic
             )

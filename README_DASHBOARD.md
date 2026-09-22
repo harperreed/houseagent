@@ -2,6 +2,10 @@
 
 Real-time monitoring interface for HouseAgent with live MQTT message streaming.
 
+Camera events now carry analysis and metadata only. New snapshots are not sent
+over MQTT or shown as dashboard photos; see [camera analysis](docs/ha-camera-analysis.md).
+The camera UI descriptions below refer to the earlier image-bearing events.
+
 ## Features
 
 - **Real-time Updates**: Server-Sent Events (SSE) for instant message streaming

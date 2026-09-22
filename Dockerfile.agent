@@ -22,7 +22,7 @@ FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
 
 WORKDIR /app
 
-# Install ffmpeg for camera snapshot tool
+# Install ffmpeg to resize captured images before vision analysis
 RUN apt-get update && \
     apt-get install -y --no-install-recommends ffmpeg && \
     rm -rf /var/lib/apt/lists/*

@@ -54,7 +54,9 @@ deployment behavior; `jev-latest` is a moving alias.
 Consumers should branch on `kind`, not parse prose. Activity is an inferred
 interpretation; observation is the measured evidence. Unknown initial state is
 not an arrival. Images are omitted from the evidence sent for judgment. The
-existing camera handler and camera topics continue to carry image snapshots.
+camera handler fetches snapshots through Home Assistant and sends them directly
+to the vision API. Camera MQTT events carry analysis and capture metadata only;
+they contain no image bytes, image URLs, or local snapshot paths.
 
 The existing `NOTIFICATION_TOPIC` continues carrying published plain text for
 speech and other existing consumers. The dashboard subscribes to both topics.

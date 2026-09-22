@@ -1,159 +1,161 @@
-# ABOUTME: Checks camera request routing and published sensor envelopes.
-# ABOUTME: Verifies location and capture time survive the collector boundary.
+# ABOUTME: Checks camera requests publish small analysis events after broker acknowledgment.
+# ABOUTME: Verifies failure handling and location through the collector and reducer.
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime
 from unittest.mock import Mock, patch
-from houseagent.handlers.camera_request_handler import CameraRequestHandler
+
+import pytest
+
 from houseagent.floor_plan import FloorPlanModel
+from houseagent.handlers.camera_request_handler import CameraRequestHandler
 from houseagent.message_batcher import MessageBatcher
 from houseagent.office_state import OfficeState
 from houseagent.schemas import SensorMessage
 
 
-def test_camera_request_handler_valid_request():
-    """Test handler processes valid camera request and publishes office sensor event"""
-    started_at = datetime.now(timezone.utc)
-    floor_plan = FloorPlanModel.load("config/floor_plan.json")
-    mqtt_client = Mock()
-    handler = CameraRequestHandler(floor_plan, mqtt_client)
+CAPTURED_AT = "2026-09-22T19:22:32+00:00"
 
-    request_payload = json.dumps(
-        {
-            "camera_id": "front_entrance",
-            "zone": "entryway",
-            "timestamp": "2025-10-14T12:00:00Z",
-            "source": "dashboard",
-        }
-    )
 
-    with patch("houseagent.tools.camera_tool.CameraTool.execute") as mock_execute:
-        mock_execute.return_value = {
-            "success": True,
-            "camera_id": "front_entrance",
-            "zone": "entryway",
-            "analysis": "Two people entering",
-            "snapshot_path": "/tmp/test.jpg",
-        }
+class PublishReceipt:
+    def __init__(self, rc=0, published=True):
+        self.rc = rc
+        self.published = published
+        self.wait_timeout = None
 
-        with patch("builtins.open", create=True) as mock_open:
-            mock_open.return_value.__enter__.return_value.read.return_value = (
-                b"fake_image_data"
-            )
+    def wait_for_publish(self, timeout):
+        self.wait_timeout = timeout
 
-            handler.handle_request(request_payload)
+    def is_published(self):
+        return self.published
 
-    # Verify MQTT publish called with office sensor format
-    assert mqtt_client.publish.called
-    topic = mqtt_client.publish.call_args[0][0]
+
+class RecordingMQTT:
+    def __init__(self, receipt=None):
+        self.receipt = receipt or PublishReceipt()
+        self.published = []
+
+    def publish(self, topic, payload, qos=0):
+        self.published.append((topic, json.loads(payload), qos))
+        return self.receipt
+
+
+def handler_with_result(result, mqtt=None):
+    mqtt = mqtt or RecordingMQTT()
+    handler = CameraRequestHandler(FloorPlanModel.load("config/floor_plan.json"), mqtt)
+    handler.camera_tool.execute = lambda params: result
+    return handler, mqtt
+
+
+def successful_result(analysis="Two people entering"):
+    return {
+        "success": True,
+        "camera_id": "front_entrance",
+        "camera_name": "Front Entrance Cam",
+        "zone": "entryway",
+        "analysis": analysis,
+        "captured_at": CAPTURED_AT,
+        "message": "Snapshot analyzed",
+    }
+
+
+def test_camera_request_publishes_analysis_metadata_after_ack():
+    handler, mqtt = handler_with_result(successful_result())
+
+    handler.handle_request(json.dumps({"camera_id": "front_entrance"}))
+
+    assert len(mqtt.published) == 1
+    topic, payload, qos = mqtt.published[0]
     assert topic == "office/default/1/entryway/camera/front_entrance"
-
-    payload = json.loads(mqtt_client.publish.call_args[0][1])
-    assert payload["entity_id"] == "camera.front_entrance"
-    assert payload["state"] == "snapshot_captured"
-    assert "image_base64" in payload["attributes"]
-    assert payload["area"] == "entryway"
-    assert datetime.fromisoformat(payload["timestamp"]) >= started_at
-    assert payload["timestamp"] == payload["attributes"]["timestamp"]
-
-
-def test_camera_request_handler_invalid_camera():
-    """Test handler ignores invalid camera_id"""
-    floor_plan = FloorPlanModel.load("config/floor_plan.json")
-    mqtt_client = Mock()
-    handler = CameraRequestHandler(floor_plan, mqtt_client)
-
-    request_payload = json.dumps(
-        {
-            "camera_id": "nonexistent",
-            "zone": "nowhere",
-            "timestamp": "2025-10-14T12:00:00Z",
-        }
-    )
-
-    handler.handle_request(request_payload)
-
-    # Should not publish anything for invalid camera
-    assert not mqtt_client.publish.called
-
-
-def test_camera_request_handler_invalid_json():
-    """Test handler gracefully handles malformed JSON payload"""
-    floor_plan = FloorPlanModel.load("config/floor_plan.json")
-    mqtt_client = Mock()
-    handler = CameraRequestHandler(floor_plan, mqtt_client)
-
-    # Invalid JSON payload
-    invalid_payload = "{'bad': json with missing quotes}"
-
-    handler.handle_request(invalid_payload)
-
-    # Should not crash and should not publish anything
-    assert not mqtt_client.publish.called
-
-
-def test_camera_request_handler_file_read_error():
-    """Test handler handles file read errors gracefully"""
-    floor_plan = FloorPlanModel.load("config/floor_plan.json")
-    mqtt_client = Mock()
-    handler = CameraRequestHandler(floor_plan, mqtt_client)
-
-    request_payload = json.dumps(
-        {
-            "camera_id": "front_entrance",
+    assert qos == 1
+    assert mqtt.receipt.wait_timeout is not None
+    assert 0 < mqtt.receipt.wait_timeout <= 30
+    assert payload == {
+        "entity_id": "camera.front_entrance",
+        "state": "snapshot_captured",
+        "area": "entryway",
+        "site_id": "default",
+        "floor": 1,
+        "timestamp": CAPTURED_AT,
+        "attributes": {
             "zone": "entryway",
-            "timestamp": "2025-10-14T12:00:00Z",
-            "source": "dashboard",
-        }
-    )
-
-    with patch("houseagent.tools.camera_tool.CameraTool.execute") as mock_execute:
-        mock_execute.return_value = {
-            "success": True,
-            "camera_id": "front_entrance",
-            "zone": "entryway",
-            "analysis": "Two people entering",
-            "snapshot_path": "/tmp/nonexistent.jpg",
-        }
-
-        with patch("builtins.open", side_effect=FileNotFoundError("File not found")):
-            handler.handle_request(request_payload)
-
-    # Should not publish when file cannot be read
-    assert not mqtt_client.publish.called
+            "camera_name": "Front Entrance Cam",
+            "vision_analysis": "Two people entering",
+            "timestamp": CAPTURED_AT,
+        },
+    }
 
 
-def test_camera_payload_preserves_location_through_batcher_and_reducer():
-    floor_plan = FloorPlanModel.load("config/floor_plan.json")
-    floor_plan.zones["entryway"]["floor"] = 4
-    camera_mqtt = Mock()
-    handler = CameraRequestHandler(floor_plan, camera_mqtt)
+@pytest.mark.parametrize("analysis", ["", "   "])
+def test_empty_analysis_does_not_publish(analysis):
+    handler, mqtt = handler_with_result(successful_result(analysis))
 
-    with patch("houseagent.tools.camera_tool.CameraTool.execute") as execute:
-        execute.return_value = {
-            "success": True,
-            "snapshot_path": "/tmp/test.jpg",
-            "analysis": "Door open.",
-        }
-        with patch("builtins.open", create=True) as opened:
-            opened.return_value.__enter__.return_value.read.return_value = b"image"
-            handler.handle_request(json.dumps({"camera_id": "front_entrance"}))
+    with patch.object(handler.logger, "error") as error:
+        handler.handle_request(json.dumps({"camera_id": "front_entrance"}))
 
-    topic, payload = camera_mqtt.publish.call_args.args
-    collector_mqtt = Mock()
+    assert mqtt.published == []
+    error.assert_called_once()
+
+
+def test_failed_capture_does_not_publish_and_logs_error():
+    handler, mqtt = handler_with_result({"success": False, "error": "vision failed"})
+
+    with patch.object(handler.logger, "error") as error:
+        handler.handle_request(json.dumps({"camera_id": "front_entrance"}))
+
+    assert mqtt.published == []
+    assert error.call_args.args[0] == "Camera capture failed"
+    assert error.call_args.kwargs["error"] == "vision failed"
+
+
+def test_unknown_camera_does_not_publish():
+    handler, mqtt = handler_with_result(successful_result())
+    handler.handle_request(json.dumps({"camera_id": "nonexistent"}))
+    assert mqtt.published == []
+
+
+def test_invalid_json_does_not_publish_and_logs_error():
+    handler, mqtt = handler_with_result(successful_result())
+
+    with patch.object(handler.logger, "error") as error:
+        handler.handle_request("{'bad': json}")
+
+    assert mqtt.published == []
+    assert error.call_args.args[0] == "Failed to handle camera request"
+
+
+@pytest.mark.parametrize(
+    "receipt", [PublishReceipt(rc=1), PublishReceipt(published=False)]
+)
+def test_missing_publish_ack_logs_failure_without_success(receipt):
+    handler, mqtt = handler_with_result(successful_result(), RecordingMQTT(receipt))
+
+    with (
+        patch.object(handler.logger, "error") as error,
+        patch.object(handler.logger, "info") as info,
+    ):
+        handler.handle_request(json.dumps({"camera_id": "front_entrance"}))
+
+    assert len(mqtt.published) == 1
+    error.assert_called_once()
+    assert not any("published" in call.args[0].lower() for call in info.call_args_list)
+
+
+def test_camera_payload_preserves_location_and_capture_time_through_reducer():
+    handler, mqtt = handler_with_result(successful_result())
+    handler.floor_plan.zones["entryway"]["floor"] = 4
+    handler.handle_request(json.dumps({"camera_id": "front_entrance"}))
+
+    topic, payload, _ = mqtt.published[0]
+    collector_mqtt = RecordingMQTT()
     batcher = MessageBatcher(collector_mqtt, timeout=60)
     batcher.on_message(
-        collector_mqtt,
-        None,
-        Mock(topic=topic, payload=payload.encode()),
+        collector_mqtt, None, Mock(topic=topic, payload=json.dumps(payload).encode())
     )
     normalized = batcher.message_queue.get_nowait()
     message = SensorMessage.model_validate(normalized)
     event_time = datetime.fromisoformat(message.ts)
     window = OfficeState().observe([message], event_time)[0]
 
-    assert (window.site_id, window.floor, window.zone_id) == (
-        "default",
-        4,
-        "entryway",
-    )
+    assert (window.site_id, window.floor, window.zone_id) == ("default", 4, "entryway")
+    assert event_time == datetime.fromisoformat(CAPTURED_AT)

@@ -74,49 +74,49 @@
             "id": "front_entrance",
             "name": "Front Entrance Cam",
             "zone": "entryway",
-            "rtsp": "rtsp://192.168.23.1:7447/8bdla3QKzATR4X0z",
+            "ha_entity_id": "camera.door_aa5a_entry_high_resolution_channel",
             "position": [5, 0]
         },
         {
             "id": "den",
             "name": "Den",
             "zone": "living_room",
-            "rtsp": "rtsp://192.168.23.1:7447/PMLr67G4yT9nxzZr",
+            "ha_entity_id": "camera.g6_bullet_high_resolution_channel",
             "position": [12, 2]
         },
         {
             "id": "entry",
             "name": "Entry",
             "zone": "server_it",
-            "rtsp": "rtsp://192.168.23.1:7447/nm6GlG0IuifgLMh5",
+            "ha_entity_id": "camera.g6_bullet_high_resolution_channel_2",
             "position": [2, 12]
         },
         {
             "id": "hack_area",
             "name": "Hack Area",
             "zone": "hack_area",
-            "rtsp": "rtsp://192.168.23.1:7447/SxMZ8GQm60UUn7ZE",
+            "ha_entity_id": "camera.g6_bullet_high_resolution_channel_5",
             "position": [42, 8]
         },
         {
             "id": "kitchen",
             "name": "Kitchen",
             "zone": "kitchen_eating",
-            "rtsp": "rtsp://192.168.23.1:7447/96E79IofgsVEVgrx",
+            "ha_entity_id": "camera.g6_bullet_high_resolution_channel_3",
             "position": [28, 10]
         },
         {
             "id": "middle",
             "name": "Middle",
             "zone": "living_room",
-            "rtsp": "rtsp://192.168.23.1:7447/1kPFJkQpKJCnsnnU",
+            "ha_entity_id": "camera.g6_bullet_high_resolution_channel_6",
             "position": [18, 8]
         },
         {
             "id": "work_area",
             "name": "Work Area",
             "zone": "work_area",
-            "rtsp": "rtsp://192.168.23.1:7447/VIJmtkUlytR7I15I",
+            "ha_entity_id": "camera.g6_bullet_high_resolution_channel_4",
             "position": [25, 22]
         }
     ],

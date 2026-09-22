@@ -55,3 +55,10 @@ Doctor Biz requested final review disabled temporarily. Production runs commit
 `386b4af` with `NARRATIVE_REVIEW_ENABLED=false` and a 60-second cooldown. Natural
 door activity reached MQTT and completed Home Assistant speech/Slack actions at
 2026-09-22 19:22:32 UTC. Set the switch true and restart to restore final review.
+
+Camera analysis now uses HA `ha_entity_id` mappings, HOME_ASSISTANT_URL/TOKEN,
+in-memory JPEG resize within 1280px, and Luna Chat Completions with low reasoning.
+The configured proxy failed Responses even for text and failed full-size image
+requests; the resized Chat request worked. Isolated real HA/vision/MQTT/Jev
+validation delivered a 563-byte analysis-only event. Capture time is HA response
+receipt time. Jev still independently decides whether camera evidence is useful.
