@@ -74,49 +74,49 @@
             "id": "front_entrance",
             "name": "Front Entrance Cam",
             "zone": "entryway",
-            "ha_entity_id": "camera.door_aa5a_entry_high_resolution_channel",
+            "ha_entity_id": "camera.entrance_front_door_entry_high_resolution_channel",
             "position": [5, 0]
         },
         {
             "id": "den",
             "name": "Den",
             "zone": "living_room",
-            "ha_entity_id": "camera.g6_bullet_high_resolution_channel",
+            "ha_entity_id": "camera.den_den_high_resolution_channel",
             "position": [12, 2]
         },
         {
             "id": "entry",
             "name": "Entry",
             "zone": "server_it",
-            "ha_entity_id": "camera.g6_bullet_high_resolution_channel_2",
+            "ha_entity_id": "camera.entrance_entry_high_resolution_channel",
             "position": [2, 12]
         },
         {
             "id": "hack_area",
             "name": "Hack Area",
             "zone": "hack_area",
-            "ha_entity_id": "camera.g6_bullet_high_resolution_channel_5",
+            "ha_entity_id": "camera.hack_space_hack_area_high_resolution_channel",
             "position": [42, 8]
         },
         {
             "id": "kitchen",
             "name": "Kitchen",
             "zone": "kitchen_eating",
-            "ha_entity_id": "camera.g6_bullet_high_resolution_channel_3",
+            "ha_entity_id": "camera.food_area_kitchen_high_resolution_channel",
             "position": [28, 10]
         },
         {
             "id": "middle",
             "name": "Middle",
             "zone": "living_room",
-            "ha_entity_id": "camera.g6_bullet_high_resolution_channel_6",
+            "ha_entity_id": "camera.main_office_middle_high_resolution_channel",
             "position": [18, 8]
         },
         {
             "id": "work_area",
             "name": "Work Area",
             "zone": "work_area",
-            "ha_entity_id": "camera.g6_bullet_high_resolution_channel_4",
+            "ha_entity_id": "camera.work_area_work_area_high_resolution_channel",
             "position": [25, 22]
         }
     ],
